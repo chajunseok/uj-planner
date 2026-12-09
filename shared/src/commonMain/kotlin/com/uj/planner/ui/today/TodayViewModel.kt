@@ -8,7 +8,7 @@ import com.uj.planner.data.entity.FlexTaskEntity
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.domain.minuteOfDay
 import com.uj.planner.domain.nowLocalDateTime
-import com.uj.planner.ui.DAY_NAMES
+import com.uj.planner.ui.formatDay
 import com.uj.planner.ui.formatDuration
 import com.uj.planner.ui.formatRange
 import com.uj.planner.ui.formatTime
@@ -120,8 +120,8 @@ class TodayViewModel(private val repository: PlannerRepository) : ViewModel() {
             focus = when {
                 overdue != null && overdueTask != null -> Focus(
                     Focus.Kind.OVERDUE,
-                    // 오늘 것이 아니면 요일을 붙인다. 시각만으로는 언제 것인지 알 수 없다.
-                    kicker = (if (overdue.date == s.now.date) "" else "${DAY_NAMES[overdue.date.dayOfWeek.isoDayNumber - 1]} ") +
+                    // 오늘 것이 아니면 날짜를 붙인다. 요일만으로는 지난주 것인지 알 수 없다.
+                    kicker = (if (overdue.date == s.now.date) "" else "${formatDay(overdue.date)} ") +
                         "${formatRange(overdue.startMin, overdue.endMin)} · 지났어요",
                     title = overdueTask.title,
                     sub = "못함을 누르면 이번 주 빈칸에 다시 넣어요",

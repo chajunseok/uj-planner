@@ -148,10 +148,10 @@ fun TimeStepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, minusEna
 
 /** 알약 모양 칩 하나. 고르면 채워지고 테두리가 사라진다. */
 @Composable
-fun PillChip(label: String, selected: Boolean, onClick: () -> Unit, horizontalPadding: Dp = 14.dp) {
+fun PillChip(label: String, selected: Boolean, onClick: () -> Unit, horizontalPadding: Dp = 14.dp, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Box(
-        Modifier.height(40.dp).defaultMinSize(minWidth = 40.dp).clip(CircleShape)
+        modifier.height(40.dp).defaultMinSize(minWidth = 40.dp).clip(CircleShape)
             .background(if (selected) scheme.primaryContainer else Color.Transparent)
             .border(1.dp, if (selected) Color.Transparent else PlannerColors.FaintOutline, CircleShape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)

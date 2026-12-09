@@ -6,6 +6,7 @@ import com.uj.planner.data.PlannerRepository
 import com.uj.planner.data.entity.PlacementEntity
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.ui.DAY_NAMES
+import com.uj.planner.ui.formatDay
 import com.uj.planner.ui.formatDuration
 import com.uj.planner.ui.formatRange
 import com.uj.planner.ui.formatTime
@@ -19,13 +20,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.isoDayNumber
 
 /** 끝났는데 아직 답을 받지 못한 배치 하나. */
 data class MissedItem(val placement: PlacementEntity, val title: String, val color: TaskColor) {
-    /** "화 20:00 – 21:00 · 1시간" */
+    /** "12.8 화 20:00 – 21:00 · 1시간" */
     fun whenText(): String = with(placement) {
-        "${DAY_NAMES[date.dayOfWeek.isoDayNumber - 1]} ${formatRange(startMin, endMin)} · ${formatDuration(endMin - startMin)}"
+        "${formatDay(date)} ${formatRange(startMin, endMin)} · ${formatDuration(endMin - startMin)}"
     }
 }
 
@@ -46,7 +46,7 @@ data class MissedUiState(
     val resolved: List<ResolvedLine> = emptyList(),
     /** `못함` 으로 답했는데 이번 주에 다시 넣을 빈칸이 없는 일정. 어떻게 할지 물어야 한다. */
     val noRoom: MissedItem? = null,
-    /** "나중에" 로 닫았다. 앱에 다시 들어오면 풀린다. */
+    /** "나중에" 로 닫았다. 새 지난 일정이 생기거나 앱을 새로 시작하면 풀린다. */
     val dismissed: Boolean = false,
     /** 답을 반영하지 못했다. 시트에 그대로 보여 준다. */
     val error: String? = null,
@@ -68,11 +68,13 @@ class MissedViewModel(private val repository: PlannerRepository) : ViewModel() {
      */
     fun refresh() = launchLocked {
         val pending = loadPending()
-        _state.update { it.copy(pending = pending, error = null) }
+        _state.update { s ->
+            // "나중에" 는 새로 지난 일정이 생겨야 풀린다. 화면을 오가거나 접었다 펴는 것만으로는 다시 묻지 않는다.
+            val known = s.pending.mapTo(HashSet()) { it.placement.id }
+            val hasNew = pending.any { it.placement.id !in known }
+            s.copy(pending = pending, error = null, dismissed = s.dismissed && !hasNew)
+        }
     }
-
-    /** 앱(또는 주간 화면)을 실제로 떠났다. "나중에" 를 풀어 다음에 들어올 때 다시 묻는다. */
-    fun undismiss() = _state.update { it.copy(dismissed = false) }
 
     fun answer(item: MissedItem, status: PlacementStatus) = launchLocked {
         if (_state.value.pending.none { it.placement.id == item.placement.id }) return@launchLocked

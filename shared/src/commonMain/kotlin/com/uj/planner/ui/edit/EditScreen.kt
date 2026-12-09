@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -51,7 +53,7 @@ import com.uj.planner.domain.GRID_MIN
 import com.uj.planner.domain.model.PlannedSlot
 import com.uj.planner.domain.model.Window
 import com.uj.planner.ui.DAY_NAMES
-import com.uj.planner.ui.components.ChoiceChips
+import com.uj.planner.ui.components.PillChip
 import com.uj.planner.ui.components.DurationPicker
 import com.uj.planner.ui.components.FieldShape
 import com.uj.planner.ui.components.ScreenHeader
@@ -169,7 +171,8 @@ private fun ColumnScope.FixedFields(form: FixedForm, onChange: (FixedForm) -> Un
             val on = day in form.days
             val scheme = MaterialTheme.colorScheme
             Box(
-                Modifier.size(48.dp).clip(CircleShape)
+                // 360dp 폭 폰(플립 안쪽 화면 등)에서는 48dp 원 일곱 개가 한 줄에 안 들어간다. 줄어들되 48dp 를 넘지 않는다.
+                Modifier.weight(1f, fill = false).padding(horizontal = 2.dp).widthIn(max = 48.dp).aspectRatio(1f).clip(CircleShape)
                     .background(if (on) scheme.primary else Color.Transparent)
                     .border(1.dp, if (on) Color.Transparent else PlannerColors.FaintOutline, CircleShape)
                     .toggleable(on, role = Role.Checkbox) { onChange(form.copy(days = if (on) form.days - day else form.days + day)) },
@@ -276,17 +279,24 @@ private fun ColumnScope.FlexFields(form: FlexForm, preview: List<PlannedSlot>?, 
     Segmented(Window.entries, form.window, { onChange(form.copy(window = it)) }, label = { it.label }, icon = { it.icon })
 
     SectionLabel("마감 요일", hint = "이 요일까지 다 하도록 앞쪽에 배치", top = 18.dp, bottom = 6.dp)
-    ChoiceChips(
-        options = listOf<Pair<Int?, String>>(null to "없음") + DAY_NAMES.mapIndexed { i, name -> (i + 1) to name },
-        selected = form.deadlineDay,
-        onSelect = { onChange(form.copy(deadlineDay = it)) },
-        gap = 6.dp,
-        // 여덟 칸이 한 줄(371dp)에 들어가야 한다.
-        horizontalPadding = 10.dp,
-    )
+    // 여덟 칸이 한 줄에 들어가야 한다. 좁은 폰(본문 320dp)에서는 요일 원이 40dp 보다 작아진다.
+    Row(
+        Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PillChip("없음", form.deadlineDay == null, { onChange(form.copy(deadlineDay = null)) }, horizontalPadding = 10.dp)
+        DAY_NAMES.forEachIndexed { i, name ->
+            PillChip(
+                name, form.deadlineDay == i + 1, { onChange(form.copy(deadlineDay = i + 1)) },
+                modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp).widthIn(max = 40.dp).aspectRatio(1f),
+            )
+        }
+    }
 
     if (preview != null) {
-        val placed = preview.joinToString(" · ") { "${DAY_NAMES[it.dayOfWeek - 1]} ${formatTime(it.startMin)}" }
+        // 요일과 시각 사이는 줄바꿈하지 않는 공백 — "토" 와 "12:00" 이 다른 줄로 갈라지지 않게.
+        val placed = preview.joinToString(" · ") { "${DAY_NAMES[it.dayOfWeek - 1]}${Typography.nbsp}${formatTime(it.startMin)}" }
         val missing = form.timesPerWeek - preview.size
         PreviewLine(
             when {

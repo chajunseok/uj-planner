@@ -41,7 +41,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.ui.components.readableWidth
@@ -57,11 +57,8 @@ import com.uj.planner.ui.theme.PlannerColors
 @Composable
 fun MissedSheet(viewModel: MissedViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(viewModel) {
-        viewModel.refresh()
-        // 접어서 커버·플렉스로 가면 이 시트가 컴포지션에서 빠질 뿐 앱을 나간 것이 아니다. 그때는 "나중에" 를 풀지 않는다.
-        onPauseOrDispose { if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) viewModel.undismiss() }
-    }
+    // 주간 화면이 다시 보일 때마다 밀린 목록을 새로 읽는다. "나중에" 를 풀지 말지는 refresh 가 정한다.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
     if (state.sheetVisible) {
         ModalBottomSheet(

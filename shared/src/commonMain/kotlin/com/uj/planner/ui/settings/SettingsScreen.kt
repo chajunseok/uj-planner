@@ -69,8 +69,9 @@ fun SettingsScreen(
     var expandedDay by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(topBar = { ScreenHeader("설정", UjIcons.ArrowBack, "뒤로", onBack) }) { padding ->
-        Column(Modifier.padding(padding).fillMaxHeight().readableWidth().padding(horizontal = 20.dp)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        // 한 장으로 스크롤한다. 아래 '다시 짜기' 를 붙박아 두면 그 위 목록이 좁은 칸에 갇혀 데이터 섹션이 가려졌다.
+        Column(Modifier.padding(padding).fillMaxHeight().verticalScroll(rememberScrollState()).readableWidth().padding(horizontal = 20.dp)) {
+            Column {
                 Text("배치 가능 시간대", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
                 Text(
                     "가변 일정은 이 시간 안에만 들어가요. 종료가 자정을 넘으면 다음날로 표시돼요.",

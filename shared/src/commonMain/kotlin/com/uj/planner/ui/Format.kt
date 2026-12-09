@@ -1,6 +1,9 @@
 package com.uj.planner.ui
 
 import com.uj.planner.domain.model.Window
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.number
 
 /** 월요일부터. `DAY_NAMES[dayOfWeek - 1]`. */
 val DAY_NAMES = listOf("월", "화", "수", "목", "금", "토", "일")
@@ -35,3 +38,6 @@ fun formatDuration(min: Int): String {
 
 /** 53dp 열에 들어가는 이름. 공백을 빼고 앞 두 글자. */
 fun abbreviate(title: String): String = title.replace(" ", "").take(2)
+
+/** "12.5 토". 지난 일정처럼 이번 주가 아닐 수 있는 날짜에 쓴다 — 요일만으로는 어느 주인지 알 수 없다. */
+fun formatDay(date: LocalDate): String = "${date.month.number}.${date.day} ${DAY_NAMES[date.dayOfWeek.isoDayNumber - 1]}"
