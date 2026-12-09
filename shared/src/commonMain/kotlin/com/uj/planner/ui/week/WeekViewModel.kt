@@ -6,6 +6,7 @@ import com.uj.planner.data.PlaceOption
 import com.uj.planner.data.PlannerRepository
 import com.uj.planner.data.entity.FlexTaskEntity
 import com.uj.planner.data.entity.PlacementStatus
+import com.uj.planner.domain.PlaceCheck
 import com.uj.planner.domain.model.Slot
 import com.uj.planner.domain.snapToGrid
 import com.uj.planner.domain.weekEndOf
@@ -158,7 +159,10 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
     fun place(taskId: Long) {
         val p = _picker.value ?: return
         _picker.value = null
-        viewModelScope.launch { repository.placeTask(taskId, p.weekStart, p.dayOfWeek, p.startMin) }
+        viewModelScope.launch {
+            // 시트를 연 사이 그 자리가 막혔다. 새로 계산한 목록으로 다시 띄워 못 놓는 이유를 보여 준다.
+            if (repository.placeTask(taskId, p.weekStart, p.dayOfWeek, p.startMin) != PlaceCheck.OK) openPicker(p.dayOfWeek, p.startMin)
+        }
     }
 
     fun beginMove(placementId: Long) {
