@@ -2,9 +2,6 @@ package com.uj.planner.ui
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -31,16 +28,11 @@ fun PlannerNavHost(
     version: String,
     dataSection: @Composable ColumnScope.(SettingsViewModel) -> Unit,
 ) {
-    // NavHost 밖의 생명주기 = 앱 화면 전체. 안쪽 목적지의 것은 화면을 오갈 때마다 멈춘다.
-    val appLifecycleOwner = LocalLifecycleOwner.current
     NavHost(nav, startDestination = "week") {
         composable("week") {
-            val missedViewModel = viewModel { MissedViewModel(repository) }
-            // 앱을 실제로 떠났을 때만 "나중에" 를 풀어 다음에 들어올 때 다시 묻는다.
-            LifecycleEventEffect(Lifecycle.Event.ON_STOP, appLifecycleOwner) { missedViewModel.undismiss() }
             WeekScreen(
                 viewModel = viewModel { WeekViewModel(repository) },
-                missedViewModel = missedViewModel,
+                missedViewModel = viewModel { MissedViewModel(repository) },
                 onEdit = { kind, id -> nav.navigate("edit/${kind.name}?id=${id ?: NO_ID}") },
                 onSettings = { nav.navigate("settings") },
             )

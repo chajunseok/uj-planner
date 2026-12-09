@@ -57,8 +57,7 @@ import com.uj.planner.ui.theme.PlannerColors
 @Composable
 fun MissedSheet(viewModel: MissedViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // "나중에" 를 푸는 건 여기가 아니라 PlannerNavHost 다. 여기 생명주기는 주간 목적지의 것이라
-    // 편집·설정에 다녀오기만 해도 멈췄다 다시 시작한다.
+    // 주간 화면이 다시 보일 때마다 밀린 목록을 새로 읽는다. "나중에" 를 풀지 말지는 refresh 가 정한다.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
     if (state.sheetVisible) {
