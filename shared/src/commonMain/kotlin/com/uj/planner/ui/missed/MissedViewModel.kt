@@ -71,7 +71,7 @@ class MissedViewModel(private val repository: PlannerRepository) : ViewModel() {
         _state.update { it.copy(pending = pending, error = null) }
     }
 
-    /** 앱(또는 주간 화면)을 실제로 떠났다. "나중에" 를 풀어 다음에 들어올 때 다시 묻는다. */
+    /** 앱을 실제로 떠났다(편집·설정으로 간 것은 아니다). "나중에" 를 풀어 다음에 들어올 때 다시 묻는다. */
     fun undismiss() = _state.update { it.copy(dismissed = false) }
 
     fun answer(item: MissedItem, status: PlacementStatus) = launchLocked {
