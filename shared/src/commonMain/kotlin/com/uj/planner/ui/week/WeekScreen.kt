@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,17 +67,20 @@ fun rememberNow(): LocalDateTime {
 }
 
 /**
- * @param onEdit 편집 화면으로. id 가 null 이면 새 일정.
+ * @param onEdit 편집 화면으로. id 가 null 이면 새 일정. 날짜는 보고 있던 주의 시작일 — 새 고정 일정이 들어갈 주다.
  */
 @Composable
 fun WeekScreen(
     viewModel: WeekViewModel,
     missedViewModel: MissedViewModel,
-    onEdit: (EditKind, Long?) -> Unit,
+    onEdit: (EditKind, Long?, LocalDate) -> Unit,
     onSettings: () -> Unit,
 ) {
     MissedSheet(missedViewModel)
     val state = viewModel.state.collectAsStateWithLifecycle().value ?: return
+    val picker by viewModel.picker.collectAsStateWithLifecycle()
+    picker?.let { PlacePickerSheet(it, onPick = viewModel::place, onDismiss = viewModel::closePicker) }
+    val edit = { kind: EditKind, id: Long? -> onEdit(kind, id, state.weekStart) }
     val freeSlots by viewModel.freeSlots.collectAsStateWithLifecycle()
     val now = rememberNow()
     var selected by remember { mutableStateOf<WeekBlock?>(null) }
@@ -90,7 +95,7 @@ fun WeekScreen(
             // 끄는 동안의 안내는 제목 자리에 그린다. 그리드 위에 끼워 넣으면 그리드가 밀려 손가락과 블록이 어긋난다.
             Box(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp), contentAlignment = Alignment.CenterStart) {
                 val movingBlock = moving
-                if (movingBlock != null) MoveBanner(movingBlock, moveTarget) else WeekHeader(state.weekStart, state.isThisWeek, onSettings)
+                if (movingBlock != null) MoveBanner(movingBlock, moveTarget) else WeekHeader(state, onStart = viewModel::startPlacing, onReplan = viewModel::replan, onSettings = onSettings)
             }
         },
         bottomBar = {
@@ -99,7 +104,7 @@ fun WeekScreen(
                 onPrevious = { viewModel.shiftWeek(-1) },
                 onThisWeek = viewModel::goToThisWeek,
                 onNext = { viewModel.shiftWeek(1) },
-                onAdd = { onEdit(EditKind.FLEX, null) },
+                onAdd = { edit(EditKind.FLEX, null) },
             )
         },
     ) { padding ->
@@ -126,6 +131,7 @@ fun WeekScreen(
                             moving = null
                             viewModel.endMove(checkNotNull(block.placementId), target?.let { it.dayOfWeek to it.startMin })
                         },
+                        onEmptyTap = if (state.isPast) null else viewModel::openPicker,
                     ) { block ->
                         BlockDetailCard(
                             block = block,
@@ -134,7 +140,7 @@ fun WeekScreen(
                             onDrop = { selected = null; viewModel.drop(checkNotNull(block.placementId)) },
                             onEdit = {
                                 selected = null
-                                if (block.isFixed) onEdit(EditKind.FIXED, block.fixedId) else onEdit(EditKind.FLEX, block.flexTaskId)
+                                if (block.isFixed) edit(EditKind.FIXED, block.fixedId) else edit(EditKind.FLEX, block.flexTaskId)
                             },
                         )
                     }
@@ -145,12 +151,12 @@ fun WeekScreen(
                     Box(
                         Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClickLabel = "상세 닫기") { unplacedExpanded = false },
                     )
-                    UnplacedDetails(state.unplaced, onChangeConditions = { onEdit(EditKind.FLEX, it) }, onReplan = viewModel::replan, modifier = Modifier.padding(bottom = 12.dp))
+                    UnplacedDetails(state.unplaced, onChangeConditions = { edit(EditKind.FLEX, it) }, onReplan = viewModel::replan, modifier = Modifier.padding(bottom = 12.dp))
                 }
                 if (state.isEmpty) {
                     EmptyCard(
-                        onAddFixed = { onEdit(EditKind.FIXED, null) },
-                        onAddFlex = { onEdit(EditKind.FLEX, null) },
+                        onAddFixed = { edit(EditKind.FIXED, null) },
+                        onAddFlex = { edit(EditKind.FLEX, null) },
                         modifier = Modifier.padding(top = 120.dp),
                     )
                 }
@@ -160,7 +166,8 @@ fun WeekScreen(
 }
 
 @Composable
-private fun WeekHeader(weekStart: LocalDate, isThisWeek: Boolean, onSettings: () -> Unit) {
+private fun WeekHeader(state: WeekUiState, onStart: () -> Unit, onReplan: () -> Unit, onSettings: () -> Unit) {
+    val weekStart = state.weekStart
     val (month, ordinal) = weekOfMonth(weekStart)
     val end = weekEndOf(weekStart)
     val range = "${weekStart.month.number}.${weekStart.day} – ${end.month.number}.${end.day}"
@@ -168,10 +175,22 @@ private fun WeekHeader(weekStart: LocalDate, isThisWeek: Boolean, onSettings: ()
         Column(Modifier.weight(1f)) {
             Text("${month}월 ${ORDINALS[ordinal - 1]} 주", style = MaterialTheme.typography.titleMedium.serif())
             Text(
-                if (isThisWeek) "$range · 이번 주" else range,
+                if (state.isThisWeek) "$range · 이번 주" else range,
                 style = MaterialTheme.typography.bodySmall,
                 color = PlannerColors.Muted,
             )
+        }
+        // 가변 일정은 사용자가 누를 때만 배치된다. 처음엔 배치, 그 뒤로는 다시 짜기. 지나간 주는 짤 시간이 없다.
+        if (!state.isPast) {
+            if (state.isStarted) {
+                OutlinedButton(onClick = onReplan, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(40.dp)) {
+                    Text("다시 짜기", style = MaterialTheme.typography.labelMedium)
+                }
+            } else {
+                Button(onClick = onStart, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(40.dp)) {
+                    Text("가변 일정 배치", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
         IconButton(onClick = onSettings) { Icon(UjIcons.Settings, "설정", tint = PlannerColors.Body) }
     }

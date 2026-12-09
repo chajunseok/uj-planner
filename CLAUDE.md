@@ -137,10 +137,13 @@ Room DAO (Flow) → Repository → ViewModel (StateFlow) → Composable
 | 규칙 | |
 |---|---|
 | `Scheduler` 호출 | **`PlannerRepository` 에서만.** ViewModel도 Composable도 직접 부르지 않는다 |
-| 시간표를 바꾸는 경로 | `recomputeWeek` · `resolveMissed` · `movePlacement` 셋뿐. 일정·가용 시간 저장은 안에서 `recomputeWeek` 를 부른다 |
-| 손으로 옮긴 배치 | `pinned` 로 표시하고 재계산에서 지우지 않는다. 그 일정을 다시 저장하거나 `다시 짜기` 를 누르면 풀린다 |
+| 시간표를 바꾸는 경로 | `recomputeWeek` · `resolveMissed` · `movePlacement` · `placeTask` 뿐이고 **모두 사용자가 누를 때만** 탄다. 일정·가용 시간 저장은 배치를 다시 짜지 않는다 |
+| 손으로 놓거나 옮긴 배치 | `pinned` 로 표시하고 재계산에서 지우지 않는다. `다시 짜기` 를 누르면 풀린다 |
+| 고정 일정 | **날짜에 속한다.** 매주 반복하지 않는다. 스케줄러에는 그 주의 것만 넘긴다 |
+| 배치 시작 | `planned_week` 에 표시된 주만 `가변 일정 배치` 를 누른 주다. 버튼·다시 짜기 모두 `recomputeWeek` 를 부르고 그 안에서 표시한다 |
+| DB 버전 | 올릴 때 `Migrations.kt` 에 마이그레이션을 쓰고, 직전 버전의 identity hash 를 `Backup.OLD_HASHES` 에 옮겨 적는다(옛 백업 가져오기용) |
 | 배치 결과 | `Placement` 테이블에 **저장한다.** 조회할 때마다 계산하지 않는다 |
-| 화면 이동 | Navigation Compose. 목적지는 `week` / `edit/{kind}?id={id}` / `settings` 셋 |
+| 화면 이동 | Navigation Compose. 목적지는 `week` / `edit/{kind}?id={id}&week={week}` / `settings` 셋 |
 | 테마 | 라이트 단일. 시스템 다크 모드를 따라가지 않는다 |
 | 내보내기·가져오기 | `Backup` 이 DB 파일을 통째로 다룬다. 가져오기는 DB 를 닫고 파일을 바꾼 뒤 **앱을 다시 시작한다** — 열려 있는 Room 인스턴스를 살려 두지 않는다 |
 | 커버 화면 | 네비게이션 스택을 갖지 않는다. `AdaptiveHost` 가 그 위에서 갈라낸다 |

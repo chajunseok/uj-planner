@@ -2,10 +2,13 @@ package com.uj.planner.ui.week
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.uj.planner.data.PlaceOption
 import com.uj.planner.data.PlannerRepository
 import com.uj.planner.data.entity.FlexTaskEntity
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.domain.model.Slot
+import com.uj.planner.domain.snapToGrid
+import com.uj.planner.domain.weekEndOf
 import com.uj.planner.ui.theme.TaskColor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,11 +42,16 @@ data class WeekBlock(
 
 data class UnplacedItem(val task: FlexTaskEntity, val missing: Int)
 
+/** 빈 시간 [dayOfWeek]·[startMin] 에 놓을 가변 일정 고르기. */
+data class PlacePicker(val weekStart: LocalDate, val dayOfWeek: Int, val startMin: Int, val options: List<PlaceOption>)
+
 data class WeekUiState(
     val weekStart: LocalDate,
     val thisWeekStart: LocalDate,
     val blocks: List<WeekBlock>,
     val unplaced: List<UnplacedItem>,
+    /** 이 주에 `가변 일정 배치` 를 눌렀다. 누르기 전에는 앱이 가변 일정을 놓지 않는다. */
+    val isStarted: Boolean,
     /** 고정·가변 일정이 하나도 없다. 처음 실행한 상태. */
     val isEmpty: Boolean,
     val gridStartMin: Int,
@@ -62,12 +70,12 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
 
     val state: StateFlow<WeekUiState?> = weekStart.flatMapLatest { start ->
         combine(
-            repository.observeFixedEvents(),
+            repository.observeFixedEvents(start, weekEndOf(start)),
             repository.observeFlexTasks(),
             repository.observeWeek(start),
-            repository.observeUnplaced(start),
+            repository.observeUnplaced(start).combine(repository.observeWeekStarted(start)) { u, started -> u to started },
             repository.observeAvailability(),
-        ) { fixed, tasks, placements, unplaced, availability ->
+        ) { fixed, tasks, placements, (unplaced, started), availability ->
             val tasksById = tasks.associateBy { it.id }
             val blocks = fixed.map {
                 WeekBlock(it.title, it.dayOfWeek, it.startMin, it.startMin + it.durationMin, fixedId = it.id)
@@ -86,8 +94,9 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
                 thisWeekStart = thisWeek,
                 // 못함·버림은 자리를 비운 것이라 그 위에 새 배치가 놓일 수 있다. 먼저 그려서 살아 있는 블록이 위로 오게 한다.
                 blocks = blocks.sortedBy { it.status != PlacementStatus.MISSED && it.status != PlacementStatus.DROPPED },
-                // 지나간 주는 다시 짤 수 없으니 못 넣은 횟수를 알려도 할 수 있는 일이 없다.
-                unplaced = if (start < thisWeek) emptyList() else unplaced.mapNotNull { u ->
+                // 지나간 주는 다시 짤 수 없고, 배치를 시작하지 않은 주는 아직 못 넣은 게 아니다.
+                isStarted = started,
+                unplaced = if (start < thisWeek || !started) emptyList() else unplaced.mapNotNull { u ->
                     tasksById[u.taskId]?.let { UnplacedItem(it, u.missing) }
                 },
                 isEmpty = fixed.isEmpty() && tasks.isEmpty(),
@@ -101,10 +110,6 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
 
     /** 옮기는 중인 블록이 들어갈 수 있는 빈칸. 옮기는 중이 아니면 비어 있다. */
     val freeSlots: StateFlow<Map<Int, List<Slot>>> = _freeSlots.asStateFlow()
-
-    init {
-        viewModelScope.launch { weekStart.collect { repository.ensureWeekPlanned(it) } }
-    }
 
     fun shiftWeek(delta: Long) {
         weekStart.value = weekStart.value.plus(delta, DateTimeUnit.WEEK)
@@ -122,9 +127,38 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
         viewModelScope.launch { repository.resolveMissed(mapOf(placementId to status)) }
     }
 
-    /** 손으로 옮긴 자리까지 풀고 처음부터 다시 짠다. */
+    /** `가변 일정 배치` — 직접 놓은 자리는 두고 남은 횟수를 채운다. */
+    fun startPlacing() {
+        viewModelScope.launch { repository.recomputeWeek(weekStart.value) }
+    }
+
+    /** `다시 짜기` — 손으로 놓거나 옮긴 자리까지 풀고 처음부터 다시 짠다. */
     fun replan() {
         viewModelScope.launch { repository.recomputeWeek(weekStart.value, resetPins = true) }
+    }
+
+    private val _picker = MutableStateFlow<PlacePicker?>(null)
+
+    /** 빈 시간을 눌러 띄운 가변 일정 고르기. 닫혀 있으면 null. */
+    val picker: StateFlow<PlacePicker?> = _picker.asStateFlow()
+
+    fun openPicker(dayOfWeek: Int, minute: Int) {
+        val week = weekStart.value
+        val startMin = snapToGrid(minute)
+        viewModelScope.launch {
+            val options = repository.placeOptions(week, dayOfWeek, startMin) ?: return@launch
+            _picker.value = PlacePicker(week, dayOfWeek, startMin, options)
+        }
+    }
+
+    fun closePicker() {
+        _picker.value = null
+    }
+
+    fun place(taskId: Long) {
+        val p = _picker.value ?: return
+        _picker.value = null
+        viewModelScope.launch { repository.placeTask(taskId, p.weekStart, p.dayOfWeek, p.startMin) }
     }
 
     fun beginMove(placementId: Long) {

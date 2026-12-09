@@ -11,16 +11,21 @@ import com.uj.planner.data.dao.AvailabilityDao
 import com.uj.planner.data.dao.FixedEventDao
 import com.uj.planner.data.dao.FlexTaskDao
 import com.uj.planner.data.dao.PlacementDao
+import com.uj.planner.data.dao.PlannedWeekDao
 import com.uj.planner.data.entity.DayAvailabilityEntity
 import com.uj.planner.data.entity.FixedEventEntity
 import com.uj.planner.data.entity.FlexTaskEntity
 import com.uj.planner.data.entity.PlacementEntity
+import com.uj.planner.data.entity.PlannedWeekEntity
 
-// ponytail: 출시 전이라 스키마를 내보내지 않고 버전 1 에서 자유롭게 바꾼다.
-// 첫 릴리스 때 exportSchema 를 켜고 그 뒤로는 마이그레이션을 작성한다.
+// 스키마를 내보내지 않으므로 마이그레이션의 CREATE 문은 KSP 가 만든 PlannerDatabase_Impl 과 똑같이 손으로 맞춘다.
+// ponytail: 마이그레이션이 늘어 손으로 맞추기 번거로워지면 exportSchema 를 켜고 자동 마이그레이션 테스트를 붙인다.
 @Database(
-    entities = [FixedEventEntity::class, FlexTaskEntity::class, PlacementEntity::class, DayAvailabilityEntity::class],
-    version = 1,
+    entities = [
+        FixedEventEntity::class, FlexTaskEntity::class, PlacementEntity::class, DayAvailabilityEntity::class,
+        PlannedWeekEntity::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 @ConstructedBy(PlannerDatabaseConstructor::class)
@@ -30,6 +35,7 @@ abstract class PlannerDatabase : RoomDatabase() {
     abstract fun flexTasks(): FlexTaskDao
     abstract fun placements(): PlacementDao
     abstract fun availability(): AvailabilityDao
+    abstract fun plannedWeeks(): PlannedWeekDao
 
     companion object {
         const val FILE_NAME = "planner.db"

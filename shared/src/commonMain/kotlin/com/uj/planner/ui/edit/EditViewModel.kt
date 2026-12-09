@@ -10,6 +10,7 @@ import com.uj.planner.data.PlannerRepository
 import com.uj.planner.data.entity.FixedEventEntity
 import com.uj.planner.data.entity.FlexTaskEntity
 import com.uj.planner.domain.model.PlannedSlot
+import com.uj.planner.domain.weekStartOf
 import com.uj.planner.domain.model.Window
 import com.uj.planner.ui.theme.TaskColor
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 enum class EditKind { FIXED, FLEX }
 
@@ -48,13 +52,21 @@ data class FlexForm(
     fun toEntity(id: Long) = FlexTaskEntity(id, title.trim(), durationMin, timesPerWeek, priority, window, deadlineDay, colorIndex)
 }
 
-/** @param id 편집할 일정. null 이면 새 일정이고, 그때만 고정/가변을 바꿀 수 있다. */
+/**
+ * @param id 편집할 일정. null 이면 새 일정이고, 그때만 고정/가변을 바꿀 수 있다.
+ * @param initialWeekStart 새 고정 일정이 들어갈 주. 고정 일정을 편집할 때는 그 일정의 주로 바뀐다.
+ */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class EditViewModel(
     private val repository: PlannerRepository,
     initialKind: EditKind,
     private val id: Long?,
+    initialWeekStart: LocalDate,
 ) : ViewModel() {
+    /** 고정 일정이 들어갈 주. 폼의 요일은 이 주의 날짜가 된다. */
+    var weekStart by mutableStateOf(initialWeekStart)
+        private set
+
     val isNew get() = id == null
 
     var kind by mutableStateOf(initialKind)
@@ -86,6 +98,7 @@ class EditViewModel(
                 initialKind == EditKind.FIXED -> repository.fixedEventSeries(id).takeIf { it.isNotEmpty() }?.let { series ->
                     originalFixed = series
                     val one = series.first()
+                    weekStart = weekStartOf(one.date)
                     fixed = FixedForm(one.title, series.map { it.dayOfWeek }.toSet(), one.startMin, one.durationMin)
                 }
                 else -> repository.observeFlexTasks().first().find { it.id == id }?.let {
@@ -101,7 +114,9 @@ class EditViewModel(
     fun save(onSaved: () -> Unit) = launchCatching(onSaved) {
         when (kind) {
             EditKind.FIXED -> repository.saveFixedEvents(
-                events = fixed.days.sorted().map { FixedEventEntity(0, fixed.title.trim(), it, fixed.startMin, fixed.durationMin) },
+                events = fixed.days.sorted().map {
+                    FixedEventEntity(0, fixed.title.trim(), weekStart.plus(it - 1, DateTimeUnit.DAY), fixed.startMin, fixed.durationMin)
+                },
                 replacing = originalFixed,
             )
             EditKind.FLEX -> repository.saveFlexTask(flex.toEntity(id ?: 0))

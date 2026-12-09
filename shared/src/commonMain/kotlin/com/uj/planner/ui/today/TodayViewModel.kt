@@ -29,12 +29,11 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
 
-/** 그 날 반복되는 고정 일정을 타임라인 한 줄로 바꾼다. 오늘과 내일이 같은 규칙을 쓰도록 한곳에 둔다. */
+/** 그 날의 고정 일정을 타임라인 한 줄로 바꾼다. 오늘과 내일이 같은 규칙을 쓰도록 한곳에 둔다. */
 private fun fixedItemsOn(fixed: List<FixedEventEntity>, date: LocalDate) =
-    fixed.filter { it.dayOfWeek == date.dayOfWeek.isoDayNumber }
+    fixed.filter { it.date == date }
         .map { TodayItem(it.title, it.startMin, it.startMin + it.durationMin) }
 
 /** 오늘 타임라인의 한 줄. 고정 일정이면 [color]·[status] 가 null 이다. */
@@ -82,7 +81,8 @@ class TodayViewModel(private val repository: PlannerRepository) : ViewModel() {
 
     val state: StateFlow<TodayUiState?> = combine(
         clock,
-        repository.observeFixedEvents(),
+        // 날짜가 바뀌면 그 날과 다음 날의 고정 일정을 다시 구독한다.
+        clock.map { it.date }.distinctUntilChanged().flatMapLatest { repository.observeFixedEvents(it, it.plus(1, DateTimeUnit.DAY)) },
         repository.observeFlexTasks(),
         // 앱을 켜 둔 채 일요일 자정을 넘기면 새 주를 다시 구독한다.
         clock.map { repository.currentWeekStart() }.distinctUntilChanged().flatMapLatest(repository::observeWeek),
