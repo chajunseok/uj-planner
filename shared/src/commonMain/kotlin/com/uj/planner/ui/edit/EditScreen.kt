@@ -295,7 +295,8 @@ private fun ColumnScope.FlexFields(form: FlexForm, preview: List<PlannedSlot>?, 
     }
 
     if (preview != null) {
-        val placed = preview.joinToString(" · ") { "${DAY_NAMES[it.dayOfWeek - 1]} ${formatTime(it.startMin)}" }
+        // 요일과 시각 사이는 줄바꿈하지 않는 공백 — "토" 와 "12:00" 이 다른 줄로 갈라지지 않게.
+        val placed = preview.joinToString(" · ") { "${DAY_NAMES[it.dayOfWeek - 1]} ${formatTime(it.startMin)}" }
         val missing = form.timesPerWeek - preview.size
         PreviewLine(
             when {
