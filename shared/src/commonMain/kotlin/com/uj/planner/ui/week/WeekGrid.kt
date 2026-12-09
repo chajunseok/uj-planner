@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -124,6 +125,7 @@ fun DayHeader(weekStart: LocalDate, today: LocalDate, modifier: Modifier = Modif
  * 7열 시간 그리드.
  *
  * 예정 블록은 길게 눌러 끌 수 있다. 놓을 수 있는지는 [freeSlots] 로 판정하는데, 이는 스케줄러가 쓰는 것과 같은 계산이다.
+ * 빈 곳을 누르면 [onEmptyTap] 으로 그 칸을 알린다.
  *
  * @param selected 탭해서 상세 카드를 띄운 블록.
  * @param detail 상세 카드의 내용.
@@ -138,6 +140,8 @@ fun WeekGrid(
     onMoveStart: (WeekBlock) -> Unit,
     onMoveTarget: (MoveTarget?) -> Unit,
     onMoveEnd: (WeekBlock, MoveTarget?) -> Unit,
+    /** 빈 시간을 눌렀다(요일, 분). null 이면 빈 시간을 눌러도 아무 일도 없다. */
+    onEmptyTap: ((Int, Int) -> Unit)?,
     modifier: Modifier = Modifier,
     detail: @Composable (WeekBlock) -> Unit,
 ) {
@@ -189,6 +193,21 @@ fun WeekGrid(
                 .height(gridHeight),
         ) {
             GridBackground(state, now, geometry)
+
+            if (onEmptyTap != null) {
+                // 블록보다 먼저 그려 아래에 깐다. 블록 위를 누르면 블록이 받고, 빈 곳을 누를 때만 여기로 온다.
+                val latestOnEmptyTap by rememberUpdatedState(onEmptyTap)
+                Box(
+                    Modifier.matchParentSize().pointerInput(geometry.columnWidth, rowHeight, state.gridStartMin) {
+                        detectTapGestures { offset ->
+                            val column = (offset.x - AXIS_WIDTH.toPx()) / geometry.columnWidth.toPx()
+                            if (column < 0f || column >= 7f) return@detectTapGestures
+                            val minute = state.gridStartMin + (offset.y / rowHeight.toPx() * GRID_MIN).toInt()
+                            latestOnEmptyTap(column.toInt() + 1, minute)
+                        }
+                    },
+                )
+            }
 
             if (dragging != null) {
                 freeSlots.values.flatten().forEach { slot ->

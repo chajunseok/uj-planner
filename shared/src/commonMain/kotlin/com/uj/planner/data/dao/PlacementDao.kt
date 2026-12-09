@@ -43,11 +43,4 @@ interface PlacementDao {
 
     @Query("DELETE FROM placement WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: Collection<Long>)
-
-    /** [date] 뒤의 예정 배치를 전부 지운다. 아직 오지 않은 주는 볼 때 다시 짜므로 손으로 옮긴 자리도 남기지 않는다. */
-    @Query("DELETE FROM placement WHERE status = 'PLANNED' AND date > :date")
-    suspend fun deletePlannedAfter(date: LocalDate)
-
-    @Query("UPDATE placement SET pinned = 0 WHERE flexTaskId = :flexTaskId")
-    suspend fun unpinTask(flexTaskId: Long)
 }

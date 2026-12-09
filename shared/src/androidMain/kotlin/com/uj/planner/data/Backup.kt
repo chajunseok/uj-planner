@@ -92,8 +92,7 @@ class Backup(private val context: Context, private val database: PlannerDatabase
     }
 
     // 구조만 본다. 앱의 내보내기가 아니라 파일 관리자로 planner.db 본체만 복사한 파일도 통과하는데, 그런 파일은 최근 쓰기가 빠져 있을 수 있다.
-    // ponytail: 지금은 DB 버전이 하나뿐이라 버전과 구조가 지금과 똑같은 파일만 받는다.
-    // 버전 2 와 마이그레이션이 생기면 옛 버전 파일도 받아서 Room 이 다음 실행 때 올리도록 푼다.
+    // 옛 버전 파일은 그 버전의 지문과 맞으면 받는다. 다음 실행 때 Room 이 마이그레이션으로 올린다.
     private fun verify(file: File, currentVersion: Int, currentHash: String?) {
         val header = ByteArray(SQLITE_HEADER.size)
         file.inputStream().use { it.read(header) }
@@ -102,7 +101,8 @@ class Backup(private val context: Context, private val database: PlannerDatabase
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                 if (db.single("PRAGMA quick_check") != "ok") throw BackupException("파일이 손상됐어요")
                 if (db.version > currentVersion) throw BackupException("더 새 버전의 앱에서 내보낸 파일이에요. 앱을 먼저 업데이트해 주세요")
-                if (db.version != currentVersion || currentHash == null || db.single(IDENTITY_HASH) != currentHash) throw BackupException(NOT_OURS)
+                val expected = if (db.version == currentVersion) currentHash else OLD_HASHES[db.version]
+                if (expected == null || db.single(IDENTITY_HASH) != expected) throw BackupException(NOT_OURS)
             }
         } catch (e: SQLiteException) {
             throw BackupException(NOT_OURS)
@@ -118,6 +118,9 @@ class Backup(private val context: Context, private val database: PlannerDatabase
 
         /** Room 이 테이블 구조로 만든 지문. 같은 구조의 DB 끼리만 같다. */
         const val IDENTITY_HASH = "SELECT identity_hash FROM room_master_table WHERE id = 42"
+
+        /** 지난 DB 버전 → 그 버전의 [IDENTITY_HASH]. 버전을 올릴 때 직전 버전의 지문을 KSP 가 만든 PlannerDatabase_Impl 에서 옮겨 적는다. */
+        val OLD_HASHES = mapOf(1 to "0c328eaf95691f28a097104afd80f6ab")
 
         /** 모든 SQLite 파일의 첫 16바이트: "SQLite format 3" + 0. */
         val SQLITE_HEADER = "SQLite format 3".toByteArray(Charsets.US_ASCII) + 0

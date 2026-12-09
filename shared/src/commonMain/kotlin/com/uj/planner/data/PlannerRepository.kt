@@ -7,7 +7,10 @@ import com.uj.planner.data.entity.FixedEventEntity
 import com.uj.planner.data.entity.FlexTaskEntity
 import com.uj.planner.data.entity.PlacementEntity
 import com.uj.planner.data.entity.PlacementStatus
+import com.uj.planner.data.entity.PlannedWeekEntity
 import com.uj.planner.domain.Cutoff
+import com.uj.planner.domain.PlaceCheck
+import com.uj.planner.domain.placeCheck
 import com.uj.planner.domain.cutoffFor
 import com.uj.planner.domain.fits
 import com.uj.planner.domain.freeSlots
@@ -41,9 +44,13 @@ data class ResolveResult(
     val movedIds: List<Long> = emptyList(),
 )
 
+/** 빈 시간을 눌렀을 때 고를 수 있는 가변 일정 하나. [remaining] 은 이번 주에 남은 횟수, [check] 는 그 자리에 놓을 수 있는가. */
+data class PlaceOption(val task: FlexTaskEntity, val remaining: Int, val check: PlaceCheck)
+
 /**
  * DAO 를 묶는 곳이자 **스케줄러를 호출하는 유일한 지점**이다.
- * 시간표가 바뀌는 경로는 [recomputeWeek]·[resolveMissed]·[movePlacement] 셋뿐이다.
+ * 가변 배치가 바뀌는 경로는 [startWeek]·[recomputeWeek]·[resolveMissed]·[movePlacement]·[placeTask] 뿐이고,
+ * 모두 사용자가 누른 것에서 시작한다. 일정이나 가용 시간을 저장해도 배치는 저절로 바뀌지 않는다.
  */
 class PlannerRepository(
     private val db: PlannerDatabase,
@@ -53,6 +60,7 @@ class PlannerRepository(
     private val flexTasks = db.flexTasks()
     private val placements = db.placements()
     private val availability = db.availability()
+    private val plannedWeeks = db.plannedWeeks()
 
     /**
      * 쓰기 트랜잭션 하나.
@@ -65,7 +73,10 @@ class PlannerRepository(
 
     fun currentWeekStart(): LocalDate = weekStartOf(now().date)
 
-    fun observeFixedEvents(): Flow<List<FixedEventEntity>> = fixedEvents.observeAll()
+    fun observeFixedEvents(from: LocalDate, to: LocalDate): Flow<List<FixedEventEntity>> = fixedEvents.observeBetween(from, to)
+
+    /** 사용자가 [weekStart] 주에 `가변 일정 배치` 를 눌렀는가. */
+    fun observeWeekStarted(weekStart: LocalDate): Flow<Boolean> = plannedWeeks.observeStarted(weekStart)
 
     fun observeFlexTasks(): Flow<List<FlexTaskEntity>> = flexTasks.observeAll()
 
@@ -86,48 +97,46 @@ class PlannerRepository(
         return placements.getOverdue(at.date, at.minuteOfDay())
     }
 
-    // 아래 쓰기는 배치 조건을 바꾸므로 같은 트랜잭션 안에서 이번 주를 다시 짠다.
+    // 아래 쓰기는 배치를 다시 짜지 않는다. 겹치거나 조건과 어긋난 배치는 사용자가 `다시 짜기` 를 눌러야 바뀐다.
     // 저장 전에 도메인 모델로 한 번 변환해 불변식을 검사한다. 이 클래스가 DB 의 유일한 작성자이므로
     // 여기서 막으면 잘못된 행이 생기지 않는다 — 한 행이라도 잘못되면 이후 모든 재계산이 실패하기 때문이다.
 
     /**
-     * 고정 일정은 요일당 한 줄이라, 여러 요일을 고른 등록은 여러 줄이 된다.
+     * 고정 일정은 날짜당 한 줄이라, 한 주에서 여러 요일을 고른 등록은 여러 줄이 된다.
      *
      * @param replacing 편집 중이던 줄들([fixedEventSeries]). 지우고 [events] 로 바꾼다.
      * @throws IllegalArgumentException 값이 도메인 불변식을 어길 때. 아무것도 저장하지 않는다.
      */
-    suspend fun saveFixedEvents(events: List<FixedEventEntity>, replacing: List<FixedEventEntity> = emptyList()) =
-        writeThenRecompute {
-            events.forEach { it.toBlock() }
-            replacing.forEach { fixedEvents.delete(it) }
-            events.forEach { fixedEvents.upsert(it.copy(id = 0)) }
-        }
+    suspend fun saveFixedEvents(events: List<FixedEventEntity>, replacing: List<FixedEventEntity> = emptyList()) = tx {
+        events.forEach { it.toBlock() }
+        replacing.forEach { fixedEvents.delete(it) }
+        events.forEach { fixedEvents.upsert(it.copy(id = 0)) }
+    }
 
-    suspend fun deleteFixedEvents(events: List<FixedEventEntity>) =
-        writeThenRecompute { events.forEach { fixedEvents.delete(it) } }
+    suspend fun deleteFixedEvents(events: List<FixedEventEntity>) = tx { events.forEach { fixedEvents.delete(it) } }
 
     /**
-     * [id] 와 함께 등록된 줄들 — 이름·시작·길이가 같고 요일만 다른 것. 사용자에게는 이것이 일정 하나다.
+     * [id] 와 함께 등록된 줄들 — 같은 주에서 이름·시작·길이가 같고 요일만 다른 것. 사용자에게는 이것이 일정 하나다.
      * 한 줄만 편집 대상으로 삼으면, 나머지 요일을 다시 고르는 순간 같은 줄이 두 번 생긴다.
      */
-    suspend fun fixedEventSeries(id: Long): List<FixedEventEntity> {
-        val all = fixedEvents.getAll()
-        val one = all.find { it.id == id } ?: return emptyList()
-        return all.filter { it.title == one.title && it.startMin == one.startMin && it.durationMin == one.durationMin }
+    suspend fun fixedEventSeries(id: Long): List<FixedEventEntity> = tx {
+        val one = fixedEvents.getById(id) ?: return@tx emptyList()
+        val weekStart = weekStartOf(one.date)
+        fixedEvents.getBetween(weekStart, weekEndOf(weekStart))
+            .filter { it.title == one.title && it.startMin == one.startMin && it.durationMin == one.durationMin }
     }
 
     /** @throws IllegalArgumentException 값이 도메인 불변식을 어길 때. 아무것도 저장하지 않는다. */
-    suspend fun saveFlexTask(task: FlexTaskEntity) = writeThenRecompute {
+    suspend fun saveFlexTask(task: FlexTaskEntity) = tx {
         task.toSpec()
-        // 길이나 조건이 바뀌었을 수 있으므로 손으로 옮겨 둔 자리도 풀고 다시 짠다.
-        placements.unpinTask(task.id)
         flexTasks.upsert(task)
     }
 
-    suspend fun deleteFlexTask(task: FlexTaskEntity) = writeThenRecompute { flexTasks.delete(task) }
+    /** 이 일정의 배치도 함께 지워진다(외래키 CASCADE). 빈 껍데기 블록이 남지 않는다. */
+    suspend fun deleteFlexTask(task: FlexTaskEntity) = tx { flexTasks.delete(task) }
 
     /** @throws IllegalArgumentException 값이 도메인 불변식을 어길 때. 아무것도 저장하지 않는다. */
-    suspend fun saveAvailability(days: List<DayAvailabilityEntity>) = writeThenRecompute {
+    suspend fun saveAvailability(days: List<DayAvailabilityEntity>) = tx {
         days.forEach { it.toSlot() }
         availability.upsertAll(days)
     }
@@ -144,11 +153,13 @@ class PlannerRepository(
     }
 
     /**
-     * [weekStart] 주의 아직 시작하지 않은 예정 배치를 지우고 남은 횟수를 다시 배치한다.
-     * 완료·못함·버림, 이미 지나갔거나 진행 중인 배치, 손으로 옮긴 배치는 건드리지 않는다.
+     * [weekStart] 주의 아직 시작하지 않은 예정 배치를 지우고 남은 횟수를 다시 배치한다. 그 주를 배치한 주로 표시한다.
+     * 완료·못함·버림, 이미 지나갔거나 진행 중인 배치, 손으로 놓거나 옮긴 배치는 건드리지 않는다.
      * 단 손으로 옮긴 자리가 나중에 생긴 고정 일정이나 줄어든 가용 시간과 부딪히면 그 고정은 풀린다.
      *
-     * @param resetPins true 면 손으로 옮긴 배치도 풀고 처음부터 다시 짠다.
+     * `가변 일정 배치` 버튼은 기본값으로, `다시 짜기` 는 [resetPins] = true 로 부른다.
+     *
+     * @param resetPins true 면 손으로 놓거나 옮긴 배치도 풀고 처음부터 다시 짠다.
      * @return 자리가 없어 못 넣은 일정. 지나간 주라면 아무것도 하지 않고 빈 목록을 돌려준다.
      */
     suspend fun recomputeWeek(
@@ -157,14 +168,42 @@ class PlannerRepository(
     ): List<Unplaced> = tx {
         val plan = planWeek(weekStart, now(), flexTasks.getAll()) { resetPins }
             ?: return@tx emptyList()
+        plannedWeeks.insert(PlannedWeekEntity(weekStart))
         placements.deleteByIds(plan.stale)
         placements.insertAll(plan.result.planned.map { PlacementEntity.from(it, weekStart) })
         plan.result.unplaced
     }
 
-    /** 아직 한 번도 짜지 않은 주를 처음 볼 때 짠다. 새 주에 들어섰을 때와 다음 주를 미리 볼 때 쓴다. */
-    suspend fun ensureWeekPlanned(weekStart: LocalDate) = tx {
-        if (placements.getBetween(weekStart, weekEndOf(weekStart)).isEmpty()) recomputeWeek(weekStart)
+    /**
+     * 빈 시간 [dayOfWeek]·[startMin] 을 눌렀을 때 고를 수 있는 가변 일정. 이번 주에 횟수가 남은 것이 앞에 온다.
+     * 지나간 주면 null.
+     */
+    suspend fun placeOptions(weekStart: LocalDate, dayOfWeek: Int, startMin: Int): List<PlaceOption>? = tx {
+        val (week, free) = placeContext(weekStart) ?: return@tx null
+        val fulfilled = week.fulfilledCounts()
+        flexTasks.getAll()
+            .map { task ->
+                val remaining = (task.timesPerWeek - (fulfilled[task.id] ?: 0)).coerceAtLeast(0)
+                PlaceOption(task, remaining, placeCheck(free, week.takenDays(task.id), dayOfWeek, startMin, task.durationMin))
+            }
+            .sortedWith(compareBy<PlaceOption> { it.remaining == 0 }.thenByDescending { it.task.priority }.thenBy { it.task.title })
+    }
+
+    /**
+     * 사용자가 빈 시간을 눌러 가변 일정 [taskId] 를 직접 놓는다. 놓은 자리는 고정되어 `다시 짜기` 전까지 유지된다.
+     * 배치 버튼을 누르기 전인 주에도 놓을 수 있고, 그 주를 배치한 주로 표시하지는 않는다.
+     *
+     * @return 놓지 못했으면 그 이유. 일정이 없거나 지나간 주면 [PlaceCheck.NOT_FREE].
+     */
+    suspend fun placeTask(taskId: Long, weekStart: LocalDate, dayOfWeek: Int, startMin: Int): PlaceCheck = tx {
+        val task = flexTasks.getAll().find { it.id == taskId } ?: return@tx PlaceCheck.NOT_FREE
+        val (week, free) = placeContext(weekStart) ?: return@tx PlaceCheck.NOT_FREE
+        val check = placeCheck(free, week.takenDays(taskId), dayOfWeek, startMin, task.durationMin)
+        if (check == PlaceCheck.OK) {
+            val slot = PlannedSlot(taskId, dayOfWeek, startMin, startMin + task.durationMin)
+            placements.insertAll(listOf(PlacementEntity.from(slot, weekStart).copy(pinned = true)))
+        }
+        check
     }
 
     /** 배치 [placementId] 를 옮길 수 있는 요일별 빈칸. 옮길 수 없는 배치면 빈 맵. */
@@ -211,7 +250,7 @@ class PlannerRepository(
         val cutoff = checkNotNull(cutoffFor(weekStart, at)) { "이번 주에는 항상 절단점이 있다" }
         val specs = flexTasks.getAll().filter { it.id in missedCounts }.map { it.toSpec(times = missedCounts.getValue(it.id)) }
         val week = placements.getBetween(weekStart, weekEndOf(weekStart))
-        val result = schedule(scheduleInput(cutoff, specs, week))
+        val result = schedule(scheduleInput(weekStart, cutoff, specs, week))
         val ids = placements.insertAll(result.planned.map { PlacementEntity.from(it, weekStart) })
         ResolveResult(result.planned, result.unplaced, ids)
     }
@@ -238,15 +277,6 @@ class PlannerRepository(
         if (placement?.status == PlacementStatus.MISSED) placements.setStatus(placementId, PlacementStatus.DROPPED)
     }
 
-    private suspend fun writeThenRecompute(write: suspend () -> Unit) {
-        tx {
-            write()
-            // 아직 오지 않은 주는 옛 조건으로 짜여 있다. 지워 두면 볼 때 새 조건으로 다시 짠다.
-            placements.deletePlannedAfter(weekEndOf(currentWeekStart()))
-            recomputeWeek()
-        }
-    }
-
     /** 다시 짠 결과. [stale] 은 새 배치로 바꿔 넣을 기존 배치의 id. */
     private class WeekPlan(val stale: List<Long>, val result: ScheduleResult)
 
@@ -263,13 +293,13 @@ class PlannerRepository(
     ): WeekPlan? {
         val cutoff = cutoffFor(weekStart, at) ?: return null
         // 가용 시간에서 고정 일정만 뺀 것. 손으로 옮긴 자리가 아직 유효한지는 여기에 들어가는지로 본다.
-        val open = freeSlots(scheduleInput(cutoff, emptyList(), emptyList()))
+        val open = freeSlots(scheduleInput(weekStart, cutoff, emptyList(), emptyList()))
         val (stale, kept) = placements.getBetween(weekStart, weekEndOf(weekStart)).partition {
             val stillValid = open[it.date.dayOfWeek.isoDayNumber]?.fits(it.startMin, it.endMin) == true
             it.copy(pinned = it.pinned && stillValid && !resetPins(it)).isReplaceable(at.date, at.minuteOfDay())
         }
         val specs = remainingSpecs(tasks.map { it.toSpec() }, kept.fulfilledCounts())
-        return WeekPlan(stale.map { it.id }, schedule(scheduleInput(cutoff, specs, kept)))
+        return WeekPlan(stale.map { it.id }, schedule(scheduleInput(weekStart, cutoff, specs, kept)))
     }
 
     /** 옮길 배치와, 그 배치만 들어낸 상태의 빈칸. 예정 상태가 아니거나 지나간 주의 배치면 null. */
@@ -279,17 +309,25 @@ class PlannerRepository(
         val weekStart = weekStartOf(placement.date)
         val cutoff = cutoffFor(weekStart, now()) ?: return null
         val others = placements.getBetween(weekStart, weekEndOf(weekStart)).filter { it.id != placementId }
-        return placement to freeSlots(scheduleInput(cutoff, emptyList(), others))
+        return placement to freeSlots(scheduleInput(weekStart, cutoff, emptyList(), others))
     }
 
-    /** 예정·완료 배치가 자리를 차지한 것으로 본다. */
+    /** 직접 놓을 때 보는 그 주의 배치와 빈칸. 지나간 주면 null. */
+    private suspend fun placeContext(weekStart: LocalDate): Pair<List<PlacementEntity>, Map<Int, List<Slot>>>? {
+        val cutoff = cutoffFor(weekStart, now()) ?: return null
+        val week = placements.getBetween(weekStart, weekEndOf(weekStart))
+        return week to freeSlots(scheduleInput(weekStart, cutoff, emptyList(), week))
+    }
+
+    /** 예정·완료 배치가 자리를 차지한 것으로 본다. 고정 일정은 [weekStart] 주의 것만 피한다. */
     private suspend fun scheduleInput(
+        weekStart: LocalDate,
         cutoff: Cutoff,
         specs: List<FlexTaskSpec>,
         weekPlacements: List<PlacementEntity>,
     ) = ScheduleInput(
         availability = availability.getAll().map { it.toSlot() },
-        fixed = fixedEvents.getAll().map { it.toBlock() },
+        fixed = fixedEvents.getBetween(weekStart, weekEndOf(weekStart)).map { it.toBlock() },
         tasks = specs,
         existing = weekPlacements
             .filter { it.status == PlacementStatus.PLANNED || it.status == PlacementStatus.DONE }
@@ -302,3 +340,9 @@ class PlannerRepository(
 /** 일정 id → 이번 주에 자리를 받은 횟수. `못함` 은 자리를 받지 못한 것으로 친다. */
 private fun List<PlacementEntity>.fulfilledCounts(): Map<Long, Int> =
     filter { it.status != PlacementStatus.MISSED }.groupingBy { it.flexTaskId }.eachCount()
+
+/** 일정 [taskId] 가 자리를 차지한 요일. 스케줄러의 하루 한 번 규칙과 같게 예정·완료만 센다. */
+private fun List<PlacementEntity>.takenDays(taskId: Long): Set<Int> =
+    filter { it.flexTaskId == taskId && (it.status == PlacementStatus.PLANNED || it.status == PlacementStatus.DONE) }
+        .map { it.date.dayOfWeek.isoDayNumber }
+        .toSet()

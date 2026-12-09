@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 fun createPlannerDatabase(builder: RoomDatabase.Builder<PlannerDatabase>): PlannerDatabase =
     builder
         .addCallback(SeedDefaultAvailability)
+        .addMigrations(Migration1To2)
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()
