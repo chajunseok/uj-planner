@@ -6,6 +6,7 @@ import com.uj.planner.data.PlannerRepository
 import com.uj.planner.data.entity.PlacementEntity
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.ui.DAY_NAMES
+import com.uj.planner.ui.formatDay
 import com.uj.planner.ui.formatDuration
 import com.uj.planner.ui.formatRange
 import com.uj.planner.ui.formatTime
@@ -19,13 +20,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.isoDayNumber
 
 /** 끝났는데 아직 답을 받지 못한 배치 하나. */
 data class MissedItem(val placement: PlacementEntity, val title: String, val color: TaskColor) {
-    /** "화 20:00 – 21:00 · 1시간" */
+    /** "12.8 화 20:00 – 21:00 · 1시간" */
     fun whenText(): String = with(placement) {
-        "${DAY_NAMES[date.dayOfWeek.isoDayNumber - 1]} ${formatRange(startMin, endMin)} · ${formatDuration(endMin - startMin)}"
+        "${formatDay(date)} ${formatRange(startMin, endMin)} · ${formatDuration(endMin - startMin)}"
     }
 }
 
