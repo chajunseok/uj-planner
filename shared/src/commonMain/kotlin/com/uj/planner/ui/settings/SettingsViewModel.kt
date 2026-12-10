@@ -58,11 +58,12 @@ class SettingsViewModel(private val repository: PlannerRepository) : ViewModel()
         return null
     }
 
-    /** 직접 넣은 종료 시각. 시작보다 이르거나 같으면 다음 날로 본다(01:00 → 25:00). 받아들일 수 없으면 이유를 돌려준다. */
+    /** 직접 넣은 종료 시각. 시작보다 이르면 다음 날로 본다(01:00 → 25:00). 받아들일 수 없으면 이유를 돌려준다. */
     fun setEnd(dayOfWeek: Int, endMin: Int): String? {
         val day = days.value.find { it.dayOfWeek == dayOfWeek } ?: return null
-        if (endMin !in 0 until MIDNIGHT) return "00:00부터 23:59까지 넣을 수 있어요"
-        val end = if (endMin <= day.startMin) endMin + MIDNIGHT else endMin
+        if (endMin !in 0 until MIDNIGHT) return "00:00부터 23:59까지 넣을 수 있어요. 자정은 00:00"
+        if (endMin == day.startMin) return "시작과 같은 시각은 넣을 수 없어요"
+        val end = if (endMin < day.startMin) endMin + MIDNIGHT else endMin
         if (end > LATEST_END_MIN) return "종료는 다음 날 06:00까지 넣을 수 있어요"
         stage(listOf(day.copy(endMin = end)))
         return null

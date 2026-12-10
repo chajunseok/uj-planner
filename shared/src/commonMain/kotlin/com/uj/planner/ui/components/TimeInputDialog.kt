@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,12 +41,11 @@ import com.uj.planner.ui.theme.PlannerColors
  */
 @Composable
 fun TimeInputDialog(title: String, initialMin: Int, onDismiss: () -> Unit, onConfirm: (Int) -> String?) {
-    var hour by remember { mutableStateOf(selectedAll(pad2(initialMin / 60 % 24))) }
-    var minute by remember { mutableStateOf(selectedAll(pad2(initialMin % 60))) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var hour by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(selectedAll(pad2(initialMin / 60 % 24))) }
+    var minute by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(selectedAll(pad2(initialMin % 60))) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
     val hourFocus = remember { FocusRequester() }
     val minuteFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { hourFocus.requestFocus() }
 
     fun submit() {
         val h = hour.text.toIntOrNull()
@@ -63,6 +63,8 @@ fun TimeInputDialog(title: String, initialMin: Int, onDismiss: () -> Unit, onCon
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
+            // 창 내용은 따로 그려진다. 필드가 붙은 뒤에 포커스를 요청하도록 같은 자리에서 띄운다.
+            LaunchedEffect(Unit) { hourFocus.requestFocus() }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DigitsField(hour, { hour = it; error = null; if (it.text.length == 2) minuteFocus.requestFocus() }, "시", ImeAction.Next, hourFocus) {
@@ -93,7 +95,7 @@ private fun DigitsField(
     OutlinedTextField(
         value = value,
         // 숫자 두 자리까지만. 키패드라도 붙여넣기로 다른 글자가 들어올 수 있다.
-        onValueChange = { if (it.text.length <= 2 && it.text.all(Char::isDigit)) onChange(it) },
+        onValueChange = { if (it.text.length <= 2 && it.text.all { c -> c in '0'..'9' }) onChange(it) },
         label = { Text(label) },
         singleLine = true,
         textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center),

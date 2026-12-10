@@ -253,7 +253,7 @@ fun DurationPicker(durationMin: Int, onChange: (Int) -> Unit, gap: Dp = 8.dp) {
             onPlus = { onChange(durationMin + GRID_MIN) },
             modifier = Modifier.padding(top = 8.dp).width(220.dp),
             minusEnabled = durationMin > GRID_MIN,
-            plusEnabled = durationMin < MAX_DURATION,
+            plusEnabled = durationMin + GRID_MIN <= MAX_DURATION,
             stepLabel = "소요시간",
             onValueClick = { typing = true },
         )
