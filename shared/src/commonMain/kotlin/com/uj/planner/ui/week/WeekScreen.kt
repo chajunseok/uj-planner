@@ -120,7 +120,8 @@ fun WeekScreen(
                         weekStart = state.weekStart,
                         today = now.date,
                         expandedDay = expandedDay,
-                        onDayTap = { day -> expandedDay = day.takeIf { it != expandedDay } },
+                        // 끄는 중에 열 폭이 바뀌면 손가락과 블록이 어긋난다.
+                        onDayTap = { day -> if (moving == null) expandedDay = day.takeIf { it != expandedDay } },
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     WeekGrid(

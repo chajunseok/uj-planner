@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -127,8 +130,10 @@ fun DayHeader(weekStart: LocalDate, today: LocalDate, expandedDay: Int?, onDayTa
             }
             Column(
                 Modifier.weight(dayWeight(i + 1, expandedDay))
-                    .background(if (expanded) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, RoundedCornerShape(8.dp))
-                    .clickable(onClickLabel = if (expanded) "${name}요일 접기" else "${name}요일 펼치기") { onDayTap(i + 1) }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (expanded) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                    // selectable 이라 TalkBack 이 펼친 상태를 "선택됨" 으로 읽는다.
+                    .selectable(selected = expanded, role = Role.Tab) { onDayTap(i + 1) }
                     .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
