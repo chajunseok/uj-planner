@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 
 /** 종료는 다음 날 06:00 까지 허용한다. 그보다 늦으면 다음 날 아침 일정과 구분이 안 된다. */
 const val LATEST_END_MIN = 30 * 60
+const val MIDNIGHT = 24 * 60
 
 class SettingsViewModel(private val repository: PlannerRepository) : ViewModel() {
     // 아직 저장되지 않은 변경(요일 → 값). 화면은 저장된 값 위에 이것을 덮어 보여 준다.
@@ -46,6 +47,26 @@ class SettingsViewModel(private val repository: PlannerRepository) : ViewModel()
         val changed = day.copy(startMin = day.startMin + startSteps * GRID_MIN, endMin = day.endMin + endSteps * GRID_MIN)
         if (changed.startMin < 0 || changed.endMin > LATEST_END_MIN || changed.startMin >= changed.endMin) return
         stage(listOf(changed))
+    }
+
+    /** 직접 넣은 시작 시각. 받아들일 수 없으면 이유를 돌려준다. */
+    fun setStart(dayOfWeek: Int, startMin: Int): String? {
+        val day = days.value.find { it.dayOfWeek == dayOfWeek } ?: return null
+        if (startMin !in 0 until MIDNIGHT) return "00:00부터 23:59까지 넣을 수 있어요"
+        if (startMin >= day.endMin) return "종료 시각보다 앞이어야 해요"
+        stage(listOf(day.copy(startMin = startMin)))
+        return null
+    }
+
+    /** 직접 넣은 종료 시각. 시작보다 이르면 다음 날로 본다(01:00 → 25:00). 받아들일 수 없으면 이유를 돌려준다. */
+    fun setEnd(dayOfWeek: Int, endMin: Int): String? {
+        val day = days.value.find { it.dayOfWeek == dayOfWeek } ?: return null
+        if (endMin !in 0 until MIDNIGHT) return "00:00부터 23:59까지 넣을 수 있어요. 자정은 00:00"
+        if (endMin == day.startMin) return "시작과 같은 시각은 넣을 수 없어요"
+        val end = if (endMin < day.startMin) endMin + MIDNIGHT else endMin
+        if (end > LATEST_END_MIN) return "종료는 다음 날 06:00까지 넣을 수 있어요"
+        stage(listOf(day.copy(endMin = end)))
+        return null
     }
 
     /** [from] 요일의 시간대를 [to] 요일들에 그대로 적용한다. */

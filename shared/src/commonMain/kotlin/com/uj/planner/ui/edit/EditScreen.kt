@@ -35,6 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +64,7 @@ import com.uj.planner.ui.components.ScreenHeader
 import com.uj.planner.ui.components.SectionLabel
 import com.uj.planner.ui.components.Segmented
 import com.uj.planner.ui.components.Stepper
+import com.uj.planner.ui.components.TimeInputDialog
 import com.uj.planner.ui.components.TimeStepper
 import com.uj.planner.ui.components.readableWidth
 import com.uj.planner.ui.formatRange
@@ -73,6 +77,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.number
 
 private const val LAST_START = 23 * 60 + 30
+private const val LAST_TYPED_START = 23 * 60 + 59
 private val PRIORITY_LABELS = mapOf(1 to "낮음", 2 to "보통", 3 to "높음")
 
 private val Window.icon
@@ -197,14 +202,23 @@ private fun ColumnScope.FixedFields(form: FixedForm, weekStart: LocalDate, onCha
     }
 
     SectionLabel("시작 시각", top = 26.dp)
+    var typingStart by rememberSaveable { mutableStateOf(false) }
     TimeStepper(
         value = formatTime(form.startMin),
         onMinus = { onChange(form.copy(startMin = form.startMin - GRID_MIN)) },
         onPlus = { onChange(form.copy(startMin = form.startMin + GRID_MIN)) },
-        minusEnabled = form.startMin > 0,
-        plusEnabled = form.startMin < LAST_START,
+        minusEnabled = form.startMin >= GRID_MIN,
+        plusEnabled = form.startMin + GRID_MIN <= LAST_START,
         stepLabel = "시작 시각",
+        onValueClick = { typingStart = true },
     )
+    if (typingStart) {
+        TimeInputDialog("시작 시각", form.startMin, onDismiss = { typingStart = false }) {
+            if (it !in 0..LAST_TYPED_START) return@TimeInputDialog "00:00부터 23:59까지 넣을 수 있어요"
+            onChange(form.copy(startMin = it))
+            null
+        }
+    }
 
     SectionLabel("소요시간", top = 26.dp)
     DurationPicker(form.durationMin, { onChange(form.copy(durationMin = it)) })

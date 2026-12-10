@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,14 +44,13 @@ import com.uj.planner.domain.GRID_MIN
 import com.uj.planner.ui.DAY_NAMES
 import com.uj.planner.ui.components.ScreenHeader
 import com.uj.planner.ui.components.Stepper
+import com.uj.planner.ui.components.TimeInputDialog
 import com.uj.planner.ui.components.outlinedBox
 import com.uj.planner.ui.components.readableWidth
 import com.uj.planner.ui.formatTime
 import com.uj.planner.ui.icons.UjIcons
 import com.uj.planner.ui.theme.PlannerColors
 import kotlinx.datetime.LocalDate
-
-private const val MIDNIGHT = 24 * 60
 
 /**
  * @param version 화면 맨 아래에 적는 앱 버전. 읽는 방법이 플랫폼마다 달라 받아 온다.
@@ -89,6 +89,8 @@ fun SettingsScreen(
                         expanded = expandedDay == day.dayOfWeek,
                         onToggle = { expandedDay = if (expandedDay == day.dayOfWeek) 0 else day.dayOfWeek },
                         onShift = { start, end -> viewModel.shift(day.dayOfWeek, start, end) },
+                        onSetStart = { viewModel.setStart(day.dayOfWeek, it) },
+                        onSetEnd = { viewModel.setEnd(day.dayOfWeek, it) },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
@@ -147,7 +149,14 @@ private fun TimeBox(min: Int, modifier: Modifier) {
 }
 
 @Composable
-private fun DayRow(day: DayAvailabilityEntity, expanded: Boolean, onToggle: () -> Unit, onShift: (startSteps: Int, endSteps: Int) -> Unit) {
+private fun DayRow(
+    day: DayAvailabilityEntity,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onShift: (startSteps: Int, endSteps: Int) -> Unit,
+    onSetStart: (Int) -> String?,
+    onSetEnd: (Int) -> String?,
+) {
     val weekend = day.dayOfWeek >= 6
     Column {
         Row(
@@ -176,15 +185,16 @@ private fun DayRow(day: DayAvailabilityEntity, expanded: Boolean, onToggle: () -
         }
         AnimatedVisibility(expanded) {
             Column(Modifier.padding(start = 46.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StepRow("시작", day.startMin, canMinus = day.startMin > 0, canPlus = day.startMin + GRID_MIN < day.endMin) { onShift(it, 0) }
-                StepRow("종료", day.endMin, canMinus = day.endMin - GRID_MIN > day.startMin, canPlus = day.endMin < LATEST_END_MIN) { onShift(0, it) }
+                StepRow("시작", day.startMin, canMinus = day.startMin >= GRID_MIN, canPlus = day.startMin + GRID_MIN < day.endMin, onSet = onSetStart) { onShift(it, 0) }
+                StepRow("종료", day.endMin, canMinus = day.endMin - GRID_MIN > day.startMin, canPlus = day.endMin + GRID_MIN <= LATEST_END_MIN, onSet = onSetEnd) { onShift(0, it) }
             }
         }
     }
 }
 
 @Composable
-private fun StepRow(label: String, min: Int, canMinus: Boolean, canPlus: Boolean, onStep: (Int) -> Unit) {
+private fun StepRow(label: String, min: Int, canMinus: Boolean, canPlus: Boolean, onSet: (Int) -> String?, onStep: (Int) -> Unit) {
+    var typing by rememberSaveable { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp))
         Stepper(
@@ -195,6 +205,8 @@ private fun StepRow(label: String, min: Int, canMinus: Boolean, canPlus: Boolean
             minusEnabled = canMinus,
             plusEnabled = canPlus,
             stepLabel = "$label 시각 30분",
+            onValueClick = { typing = true },
         )
     }
+    if (typing) TimeInputDialog("$label 시각", min, onDismiss = { typing = false }, onConfirm = onSet)
 }
