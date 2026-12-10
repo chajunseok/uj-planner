@@ -43,6 +43,24 @@ class SchedulerTest {
     }
 
     @Test
+    fun `재배치는 시작 요일 앞으로 가지 않고 같은 일정이 놓인 날과 먼 날을 고른다`() {
+        val existing = listOf(PlannedSlot(taskId = 1, dayOfWeek = 3, startMin = 8 * 60, endMin = 9 * 60))
+        val input = ScheduleInput(fullWeek, emptyList(), listOf(task(1)), existing, fromDay = 3, fromMin = 10 * 60)
+
+        val result = schedule(input)
+
+        // 목~일은 빈 시간이 같다. 수요일과 가장 먼 일요일로 간다.
+        assertEquals(7, result.planned.single().dayOfWeek)
+    }
+
+    @Test
+    fun `분산해도 마감 요일을 넘지 않는다`() {
+        val result = schedule(ScheduleInput(fullWeek, emptyList(), listOf(task(1, times = 2, deadline = 3))))
+
+        assertEquals(setOf(1, 3), result.planned.map { it.dayOfWeek }.toSet())
+    }
+
+    @Test
     fun `빈 시간이 더 많이 남은 요일에 먼저 놓인다`() {
         // 월·화는 고정 일정으로 반나절씩 찼다. 주 1회 일정은 수요일로 간다.
         val fixed = listOf(FixedBlock(1, 8 * 60, 8 * 60), FixedBlock(2, 8 * 60, 8 * 60))
