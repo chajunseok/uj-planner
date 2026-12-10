@@ -30,7 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -54,6 +56,8 @@ import com.uj.planner.ui.theme.AxisStyle
 import com.uj.planner.ui.theme.PlannerColors
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -72,6 +76,7 @@ private val GRID_END_PADDING = 8.dp
 private val GRID_TOP_PADDING = 8.dp
 private val GRID_BOTTOM_PADDING = 16.dp
 private val DETAIL_CARD_WIDTH = 196.dp
+private const val SCROLL_WAIT_MS = 500L
 
 /** 옮기는 중인 블록이 지금 가리키는 자리. [valid] 가 false 면 거기엔 놓을 수 없다. */
 data class MoveTarget(val block: WeekBlock, val dayOfWeek: Int, val startMin: Int, val valid: Boolean) {
@@ -185,9 +190,27 @@ fun WeekGrid(
         val latestOnMoveStart by rememberUpdatedState(onMoveStart)
         val latestOnMoveEnd by rememberUpdatedState(onMoveEnd)
 
+        val scroll = rememberScrollState()
+        // 주가 바뀔 때만 이번 주면 지금 시각으로 내린다. 편집에서 돌아오면 같은 주라 보던 자리를 지킨다.
+        var lastWeek by rememberSaveable { mutableStateOf<String?>(null) }
+        LaunchedEffect(state.weekStart) {
+            val week = state.weekStart.toString()
+            if (week == lastWeek) return@LaunchedEffect
+            lastWeek = week
+            val viewport = maxHeight
+            if (!state.isThisWeek || !constraints.hasBoundedHeight) return@LaunchedEffect
+            // 현재 시각선이 창의 위에서 1/3 쯤 오게 한다 — 지난 일정도 조금 보이게.
+            val target = with(density) { (GRID_TOP_PADDING + geometry.y(now.minuteOfDay()) - viewport / 3).roundToPx() }
+            if (target <= 0) return@LaunchedEffect
+            // 첫 배치가 끝나 스크롤 범위가 잡힌 뒤에 옮긴다. 하루가 창에 다 들어가면 범위가 0 으로 남으니 잠깐만 기다린다 —
+            // 계속 기다리면 나중에 창이 줄어들 때 옛 위치로 끌려간다.
+            withTimeoutOrNull(SCROLL_WAIT_MS) { snapshotFlow { scroll.maxValue }.first { it > 0 } } ?: return@LaunchedEffect
+            scroll.scrollTo(target)
+        }
+
         // 스크롤이 패딩·높이보다 앞에 온다. 그래야 스크롤 노드는 창 높이로 남고 그 안의 그리드만 gridHeight 로 자란다.
         Box(
-            Modifier.verticalScroll(rememberScrollState())
+            Modifier.verticalScroll(scroll)
                 .padding(top = GRID_TOP_PADDING, bottom = GRID_BOTTOM_PADDING)
                 .fillMaxWidth()
                 .height(gridHeight),
