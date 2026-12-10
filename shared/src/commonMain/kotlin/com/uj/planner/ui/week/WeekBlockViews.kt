@@ -54,10 +54,11 @@ private val BLOCK_SHAPE = RoundedCornerShape(BLOCK_RADIUS)
 private const val TWO_LINE_MIN = 60
 
 /**
- * 줄 수를 셀 때 봐주는 한 줄의 비율. 행 높이는 남는 높이에서 계산돼 1시간이 44dp 를 살짝 밑돌 수 있는데,
- * 그때 두 줄이 한 줄로 떨어지지 않게 한다. 넘친 1~2dp 는 블록 안쪽 여백(3dp)이 받는다.
+ * 줄 수를 셀 때 봐주는 높이. 행 높이는 남는 높이에서 계산돼 1시간이 44dp 를 살짝 밑돌 수 있는데,
+ * 그때 두 줄이 한 줄로 떨어지지 않게 한다. dp 로 고정해 글자 크기를 키워도 넘침이 블록 안쪽 여백(3dp)을 넘지 않는다.
+ * 이 덕에 넘칠 수 있으므로 BlockView 는 크기가 정해진 부모 안에서만 쓴다.
  */
-private const val LINE_SLACK = 0.25f
+private val LINE_SLACK = 2.dp
 
 val PlacementStatus?.label: String
     get() = when (this) {
@@ -138,7 +139,7 @@ fun BlockView(block: WeekBlock, inProgress: Boolean, dragging: Boolean, modifier
             val showTime = duration >= TWO_LINE_MIN
             val lines = with(LocalDensity.current) {
                 val timeHeight = if (showTime) BlockSubStyle.lineHeight.toPx() else 0f
-                ((constraints.maxHeight - timeHeight) / titleStyle.lineHeight.toPx() + LINE_SLACK).toInt().coerceAtLeast(1)
+                ((constraints.maxHeight - timeHeight + LINE_SLACK.toPx()) / titleStyle.lineHeight.toPx()).toInt().coerceAtLeast(1)
             }
             Column {
                 Row(verticalAlignment = Alignment.Top) {
