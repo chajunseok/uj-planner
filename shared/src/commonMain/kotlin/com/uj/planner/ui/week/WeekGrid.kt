@@ -57,6 +57,7 @@ import com.uj.planner.ui.theme.PlannerColors
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -75,6 +76,7 @@ private val GRID_END_PADDING = 8.dp
 private val GRID_TOP_PADDING = 8.dp
 private val GRID_BOTTOM_PADDING = 16.dp
 private val DETAIL_CARD_WIDTH = 196.dp
+private const val SCROLL_WAIT_MS = 500L
 
 /** 옮기는 중인 블록이 지금 가리키는 자리. [valid] 가 false 면 거기엔 놓을 수 없다. */
 data class MoveTarget(val block: WeekBlock, val dayOfWeek: Int, val startMin: Int, val valid: Boolean) {
@@ -200,9 +202,9 @@ fun WeekGrid(
             // 현재 시각선이 창의 위에서 1/3 쯤 오게 한다 — 지난 일정도 조금 보이게.
             val target = with(density) { (GRID_TOP_PADDING + geometry.y(now.minuteOfDay()) - viewport / 3).roundToPx() }
             if (target <= 0) return@LaunchedEffect
-            // 첫 배치가 끝나 스크롤 범위가 잡힌 뒤에 옮긴다. 하루가 창에 다 들어가면 범위가 0 이라 옮길 것도 없다.
-            if (gridHeight + GRID_TOP_PADDING + GRID_BOTTOM_PADDING <= viewport) return@LaunchedEffect
-            snapshotFlow { scroll.maxValue }.first { it > 0 }
+            // 첫 배치가 끝나 스크롤 범위가 잡힌 뒤에 옮긴다. 하루가 창에 다 들어가면 범위가 0 으로 남으니 잠깐만 기다린다 —
+            // 계속 기다리면 나중에 창이 줄어들 때 옛 위치로 끌려간다.
+            withTimeoutOrNull(SCROLL_WAIT_MS) { snapshotFlow { scroll.maxValue }.first { it > 0 } } ?: return@LaunchedEffect
             scroll.scrollTo(target)
         }
 
