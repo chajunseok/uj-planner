@@ -34,6 +34,8 @@ data class FixedForm(
     val days: Set<Int> = emptySet(),
     val startMin: Int = 9 * 60,
     val durationMin: Int = 60,
+    /** null 이면 회색. */
+    val colorIndex: Int? = null,
 ) {
     val canSave get() = title.isNotBlank() && days.isNotEmpty()
 }
@@ -99,7 +101,7 @@ class EditViewModel(
                     originalFixed = series
                     val one = series.first()
                     weekStart = weekStartOf(one.date)
-                    fixed = FixedForm(one.title, series.map { it.dayOfWeek }.toSet(), one.startMin, one.durationMin)
+                    fixed = FixedForm(one.title, series.map { it.dayOfWeek }.toSet(), one.startMin, one.durationMin, one.colorIndex)
                 }
                 else -> repository.observeFlexTasks().first().find { it.id == id }?.let {
                     originalFlex = it
@@ -115,7 +117,7 @@ class EditViewModel(
         when (kind) {
             EditKind.FIXED -> repository.saveFixedEvents(
                 events = fixed.days.sorted().map {
-                    FixedEventEntity(0, fixed.title.trim(), weekStart.plus(it - 1, DateTimeUnit.DAY), fixed.startMin, fixed.durationMin)
+                    FixedEventEntity(0, fixed.title.trim(), weekStart.plus(it - 1, DateTimeUnit.DAY), fixed.startMin, fixed.durationMin, fixed.colorIndex)
                 },
                 replacing = originalFixed,
             )

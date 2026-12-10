@@ -34,9 +34,9 @@ import kotlinx.datetime.plus
 /** 그 날의 고정 일정을 타임라인 한 줄로 바꾼다. 오늘과 내일이 같은 규칙을 쓰도록 한곳에 둔다. */
 private fun fixedItemsOn(fixed: List<FixedEventEntity>, date: LocalDate) =
     fixed.filter { it.date == date }
-        .map { TodayItem(it.title, it.startMin, it.startMin + it.durationMin) }
+        .map { TodayItem(it.title, it.startMin, it.startMin + it.durationMin, it.colorIndex?.let(TaskColor::of)) }
 
-/** 오늘 타임라인의 한 줄. 고정 일정이면 [color]·[status] 가 null 이다. */
+/** 오늘 타임라인의 한 줄. 고정 일정이면 [status] 가 null 이다. [color] 는 색을 고르지 않은 고정 일정만 null 이다. */
 data class TodayItem(
     val title: String,
     val startMin: Int,

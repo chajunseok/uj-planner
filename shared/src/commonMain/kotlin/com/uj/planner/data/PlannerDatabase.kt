@@ -25,7 +25,7 @@ import com.uj.planner.data.entity.PlannedWeekEntity
         FixedEventEntity::class, FlexTaskEntity::class, PlacementEntity::class, DayAvailabilityEntity::class,
         PlannedWeekEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 @ConstructedBy(PlannerDatabaseConstructor::class)

@@ -30,7 +30,7 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
-/** 그리드에 그릴 블록 하나. 고정 일정이면 [status]·[color] 가 null 이다. */
+/** 그리드에 그릴 블록 하나. 고정 일정이면 [status] 가 null 이고, 색을 고르지 않은 고정 일정은 [color] 도 null 이다. */
 data class WeekBlock(
     val title: String,
     val dayOfWeek: Int,
@@ -88,7 +88,7 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
         ) { (fixed, prevFixed), tasks, placements, (unplaced, started), availability ->
             val tasksById = tasks.associateBy { it.id }
             val blocks = fixed.map {
-                WeekBlock(it.title, it.dayOfWeek, it.startMin, it.startMin + it.durationMin, fixedId = it.id)
+                WeekBlock(it.title, it.dayOfWeek, it.startMin, it.startMin + it.durationMin, fixedId = it.id, color = it.colorIndex?.let(TaskColor::of))
             } + placements.mapNotNull { p ->
                 val task = tasksById[p.flexTaskId] ?: return@mapNotNull null
                 WeekBlock(
