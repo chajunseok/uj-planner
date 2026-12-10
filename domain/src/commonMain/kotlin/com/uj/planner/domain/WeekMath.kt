@@ -37,6 +37,10 @@ fun weekStartOf(date: LocalDate): LocalDate = date.minus(date.dayOfWeek.isoDayNu
 /** [weekStart] 주의 일요일. */
 fun weekEndOf(weekStart: LocalDate): LocalDate = weekStart.plus(6, DateTimeUnit.DAY)
 
+/** 지난주 고정 일정을 불러올 날짜 — 한 주 뒤 같은 요일. 이미 지난 날이면 null, 지난 날에는 넣지 않는다. */
+fun importDateOf(lastWeekDate: LocalDate, today: LocalDate): LocalDate? =
+    lastWeekDate.plus(1, DateTimeUnit.WEEK).takeIf { it >= today }
+
 /**
  * "9월 셋째 주" 의 (월, 몇째 주). 주는 목요일이 속한 달의 것으로 친다 — 달이 바뀌는 주가 두 달에 걸쳐 세어지지 않는다.
  */

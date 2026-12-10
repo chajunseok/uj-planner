@@ -13,6 +13,7 @@ import com.uj.planner.domain.PlaceCheck
 import com.uj.planner.domain.placeCheck
 import com.uj.planner.domain.cutoffFor
 import com.uj.planner.domain.fits
+import com.uj.planner.domain.importDateOf
 import com.uj.planner.domain.freeSlots
 import com.uj.planner.domain.minuteOfDay
 import com.uj.planner.domain.model.FlexTaskSpec
@@ -105,13 +106,28 @@ class PlannerRepository(
      * 고정 일정은 날짜당 한 줄이라, 한 주에서 여러 요일을 고른 등록은 여러 줄이 된다.
      *
      * @param replacing 편집 중이던 줄들([fixedEventSeries]). 지우고 [events] 로 바꾼다.
-     * @return 새로 넣은 줄의 id. [events] 와 같은 순서다.
      * @throws IllegalArgumentException 값이 도메인 불변식을 어길 때. 아무것도 저장하지 않는다.
      */
     suspend fun saveFixedEvents(events: List<FixedEventEntity>, replacing: List<FixedEventEntity> = emptyList()) = tx {
         events.forEach { it.toBlock() }
         replacing.forEach { fixedEvents.delete(it) }
-        events.map { fixedEvents.upsert(it.copy(id = 0)) }
+        events.forEach { fixedEvents.upsert(it.copy(id = 0)) }
+    }
+
+    /**
+     * 지난주 고정 일정 [events] 를 한 주 뒤 같은 요일·시각에 복사한다. 원본은 그대로 둔다. 이미 지난 날은 뺀다.
+     * 받는 주에 고정 일정이 하나라도 있으면 아무것도 넣지 않는다 — 화면이 늦게 갱신돼 두 번 눌려도 한 번만 들어간다.
+     *
+     * @return 넣은 줄(id 포함). 되돌리기가 이것만 지운다. 넣은 게 없으면 비어 있다.
+     * @throws IllegalArgumentException 값이 도메인 불변식을 어길 때. 아무것도 저장하지 않는다.
+     */
+    suspend fun importFixedEvents(events: List<FixedEventEntity>): List<FixedEventEntity> = tx {
+        val today = now().date
+        val copies = events.mapNotNull { e -> importDateOf(e.date, today)?.let { e.copy(id = 0, date = it) } }
+        val target = copies.firstOrNull()?.let { weekStartOf(it.date) } ?: return@tx emptyList()
+        if (fixedEvents.getBetween(target, weekEndOf(target)).isNotEmpty()) return@tx emptyList()
+        copies.forEach { it.toBlock() }
+        copies.map { it.copy(id = fixedEvents.upsert(it)) }
     }
 
     suspend fun deleteFixedEvents(events: List<FixedEventEntity>) = tx { events.forEach { fixedEvents.delete(it) } }
