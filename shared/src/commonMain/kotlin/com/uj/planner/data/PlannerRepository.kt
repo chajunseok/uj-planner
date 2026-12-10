@@ -105,12 +105,13 @@ class PlannerRepository(
      * 고정 일정은 날짜당 한 줄이라, 한 주에서 여러 요일을 고른 등록은 여러 줄이 된다.
      *
      * @param replacing 편집 중이던 줄들([fixedEventSeries]). 지우고 [events] 로 바꾼다.
+     * @return 새로 넣은 줄의 id. [events] 와 같은 순서다.
      * @throws IllegalArgumentException 값이 도메인 불변식을 어길 때. 아무것도 저장하지 않는다.
      */
     suspend fun saveFixedEvents(events: List<FixedEventEntity>, replacing: List<FixedEventEntity> = emptyList()) = tx {
         events.forEach { it.toBlock() }
         replacing.forEach { fixedEvents.delete(it) }
-        events.forEach { fixedEvents.upsert(it.copy(id = 0)) }
+        events.map { fixedEvents.upsert(it.copy(id = 0)) }
     }
 
     suspend fun deleteFixedEvents(events: List<FixedEventEntity>) = tx { events.forEach { fixedEvents.delete(it) } }

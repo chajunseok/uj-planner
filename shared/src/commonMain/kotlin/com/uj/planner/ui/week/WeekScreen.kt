@@ -22,6 +22,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -91,8 +96,27 @@ fun WeekScreen(
     var expandedDay by rememberSaveable { mutableStateOf<Int?>(null) }
     // 블록이 다시 짜이면 띄워 둔 카드가 가리키던 자리가 사라진다.
     LaunchedEffect(state.blocks) { selected = selected?.takeIf { it in state.blocks } }
+    // 닫은 주는 이 화면이 살아 있는 동안 다시 권하지 않는다.
+    var importDismissed by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    var importOpen by remember { mutableStateOf(false) }
+    val showImport = state.importable.isNotEmpty() && state.weekStart.toEpochDays() !in importDismissed
+    if (importOpen && showImport) {
+        ImportFixedSheet(
+            state.importable,
+            onImport = { importOpen = false; viewModel.importFixed(it) },
+            onDismiss = { importOpen = false },
+        )
+    }
+    val snackbar = remember { SnackbarHostState() }
+    val imported by viewModel.imported.collectAsStateWithLifecycle()
+    LaunchedEffect(imported) {
+        val events = imported ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar("고정 일정 ${events.size}개를 불러왔어요", actionLabel = "되돌리기", duration = SnackbarDuration.Short)
+        if (result == SnackbarResult.ActionPerformed) viewModel.undoImport() else viewModel.clearImported()
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) { Snackbar(it, actionColor = MaterialTheme.colorScheme.primaryContainer) } },
         topBar = {
             // 끄는 동안의 안내는 제목 자리에 그린다. 그리드 위에 끼워 넣으면 그리드가 밀려 손가락과 블록이 어긋난다.
             Box(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp), contentAlignment = Alignment.CenterStart) {
@@ -111,6 +135,13 @@ fun WeekScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (showImport) {
+                ImportFixedBanner(
+                    state.importable.size,
+                    onOpen = { importOpen = true },
+                    onDismiss = { importDismissed = importDismissed + state.weekStart.toEpochDays() },
+                )
+            }
             if (state.unplaced.isNotEmpty()) {
                 UnplacedBanner(state.unplaced, unplacedExpanded, onToggle = { unplacedExpanded = !unplacedExpanded })
             }
