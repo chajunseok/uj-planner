@@ -87,6 +87,8 @@ fun WeekScreen(
     var moveTarget by remember { mutableStateOf<MoveTarget?>(null) }
     var moving by remember { mutableStateOf<WeekBlock?>(null) }
     var unplacedExpanded by rememberSaveable { mutableStateOf(false) }
+    // 요일을 누르면 그 열을 넓혀 이름을 다 보이게 한다. 같은 요일을 다시 누르면 접는다.
+    var expandedDay by rememberSaveable { mutableStateOf<Int?>(null) }
     // 블록이 다시 짜이면 띄워 둔 카드가 가리키던 자리가 사라진다.
     LaunchedEffect(state.blocks) { selected = selected?.takeIf { it in state.blocks } }
 
@@ -114,7 +116,13 @@ fun WeekScreen(
             }
             Box(Modifier.weight(1f)) {
                 Column {
-                    DayHeader(state.weekStart, now.date, Modifier.padding(top = 8.dp))
+                    DayHeader(
+                        weekStart = state.weekStart,
+                        today = now.date,
+                        expandedDay = expandedDay,
+                        onDayTap = { day -> expandedDay = day.takeIf { it != expandedDay } },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                     WeekGrid(
                         state = state,
                         now = now,
@@ -132,6 +140,7 @@ fun WeekScreen(
                             viewModel.endMove(checkNotNull(block.placementId), target?.let { it.dayOfWeek to it.startMin })
                         },
                         onEmptyTap = if (state.isPast) null else viewModel::openPicker,
+                        expandedDay = expandedDay,
                     ) { block ->
                         BlockDetailCard(
                             block = block,
