@@ -15,6 +15,8 @@ data class FixedEventEntity(
     val date: LocalDate,
     val startMin: Int,
     val durationMin: Int,
+    /** [com.uj.planner.ui.theme.TaskColor] 의 순서. null 이면 색 없는 회색 블록이다. */
+    val colorIndex: Int? = null,
 ) {
     val dayOfWeek: Int get() = date.dayOfWeek.isoDayNumber
 

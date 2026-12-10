@@ -120,7 +120,7 @@ class Backup(private val context: Context, private val database: PlannerDatabase
         const val IDENTITY_HASH = "SELECT identity_hash FROM room_master_table WHERE id = 42"
 
         /** 지난 DB 버전 → 그 버전의 [IDENTITY_HASH]. 버전을 올릴 때 직전 버전의 지문을 KSP 가 만든 PlannerDatabase_Impl 에서 옮겨 적는다. */
-        val OLD_HASHES = mapOf(1 to "0c328eaf95691f28a097104afd80f6ab")
+        val OLD_HASHES = mapOf(1 to "0c328eaf95691f28a097104afd80f6ab", 2 to "e26cfdab10c28e2973b77fe4ba43e4dd")
 
         /** 모든 SQLite 파일의 첫 16바이트: "SQLite format 3" + 0. */
         val SQLITE_HEADER = "SQLite format 3".toByteArray(Charsets.US_ASCII) + 0

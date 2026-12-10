@@ -195,7 +195,7 @@ fun EmptyCard(onAddFixed: () -> Unit, onAddFlex: () -> Unit, modifier: Modifier 
                 buildAnnotatedString {
                     append("출근, 수업, 식사처럼 매주 같은 시간에 있는 ")
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = scheme.onSurface)) { append("고정 일정") }
-                    append("이 회색 배경이 돼요. 그 사이 빈 시간에 가변 일정을 넣어 드릴게요.")
+                    append("이 바탕이 돼요. 그 사이 빈 시간에 가변 일정을 넣어 드릴게요.")
                 },
                 fontSize = 13.sp,
                 lineHeight = 20.sp,

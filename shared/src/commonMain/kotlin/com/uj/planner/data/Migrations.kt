@@ -34,3 +34,10 @@ internal object Migration1To2 : Migration(1, 2) {
         )
     }
 }
+
+/** 2 → 3: 고정 일정에 색이 생겼다. 기존 일정은 색 없이(회색) 둔다. */
+internal object Migration2To3 : Migration(2, 3) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `fixed_event` ADD COLUMN `colorIndex` INTEGER")
+    }
+}

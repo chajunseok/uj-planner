@@ -169,8 +169,17 @@ private fun NameField(value: String, onChange: (String) -> Unit, modifier: Modif
 
 @Composable
 private fun ColumnScope.FixedFields(form: FixedForm, weekStart: LocalDate, onChange: (FixedForm) -> Unit) {
-    SectionLabel("이름")
-    NameField(form.title, { onChange(form.copy(title = it)) })
+    // 가변 일정과 같은 배치. 고정 일정은 회색(색 없음)을 맨 앞에 하나 더 둔다.
+    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.weight(1f)) {
+            SectionLabel("이름", top = 0.dp, bottom = 6.dp)
+            NameField(form.title, { onChange(form.copy(title = it)) })
+        }
+        Column {
+            SectionLabel("색", top = 0.dp, bottom = 6.dp)
+            ColorGrid(form.colorIndex, allowNone = true) { onChange(form.copy(colorIndex = it)) }
+        }
+    }
 
     val weekEnd = weekEndOf(weekStart)
     SectionLabel(
@@ -235,21 +244,26 @@ private fun ColumnScope.FixedFields(form: FixedForm, weekStart: LocalDate, onCha
 }
 
 @Composable
-private fun ColorGrid(selected: Int, onSelect: (Int) -> Unit) {
+private fun ColorGrid(selected: Int?, allowNone: Boolean = false, onSelect: (Int?) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    // null 은 색 없음(회색). 고정 일정만 고를 수 있다.
+    val options: List<TaskColor?> = (if (allowNone) listOf(null) else emptyList()) + TaskColor.entries
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TaskColor.entries.chunked(4).forEach { row ->
+        options.chunked(if (allowNone) 5 else 4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { color ->
-                    val on = color.ordinal == selected
+                    val on = color?.ordinal == selected
+                    val bg = color?.bg ?: scheme.surfaceVariant
+                    val fg = color?.fg ?: scheme.onSurfaceVariant
                     val shape = RoundedCornerShape(8.dp)
                     Box(
-                        Modifier.size(28.dp).clip(shape).background(color.bg)
-                            .border(if (on) 2.dp else 1.dp, if (on) color.fg else Color.Black.copy(alpha = 0.06f), shape)
-                            .selectable(on, role = Role.RadioButton) { onSelect(color.ordinal) }
-                            .semantics { contentDescription = color.label },
+                        Modifier.size(28.dp).clip(shape).background(bg)
+                            .border(if (on) 2.dp else 1.dp, if (on) fg else Color.Black.copy(alpha = 0.06f), shape)
+                            .selectable(on, role = Role.RadioButton) { onSelect(color?.ordinal) }
+                            .semantics { contentDescription = color?.label ?: "회색" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (on) Icon(UjIcons.Check, contentDescription = null, tint = color.fg, modifier = Modifier.size(16.dp))
+                        if (on) Icon(UjIcons.Check, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -268,7 +282,7 @@ private fun ColumnScope.FlexFields(form: FlexForm, preview: List<PlannedSlot>?, 
         }
         Column {
             SectionLabel("색", top = 0.dp, bottom = 6.dp)
-            ColorGrid(form.colorIndex) { onChange(form.copy(colorIndex = it)) }
+            ColorGrid(form.colorIndex) { onChange(form.copy(colorIndex = checkNotNull(it))) }
         }
     }
 
