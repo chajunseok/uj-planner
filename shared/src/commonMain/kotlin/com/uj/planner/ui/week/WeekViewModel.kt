@@ -8,10 +8,13 @@ import com.uj.planner.data.entity.FixedEventEntity
 import com.uj.planner.data.entity.FlexTaskEntity
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.domain.PlaceCheck
+import com.uj.planner.domain.importDateOf
+import com.uj.planner.domain.nowLocalDateTime
 import com.uj.planner.domain.model.Slot
 import com.uj.planner.domain.snapToGrid
 import com.uj.planner.domain.weekEndOf
 import com.uj.planner.ui.theme.TaskColor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -94,6 +97,7 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
                 )
             }
             val thisWeek = repository.currentWeekStart()
+            val today = nowLocalDateTime().date
             val starts = availability.map { it.startMin } + blocks.map { it.startMin } + DEFAULT_GRID_START
             val ends = availability.map { it.endMin } + blocks.map { it.endMin } + DEFAULT_GRID_END
             WeekUiState(
@@ -109,7 +113,7 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
                 isEmpty = fixed.isEmpty() && tasks.isEmpty(),
                 gridStartMin = starts.min() / 60 * 60,
                 gridEndMin = (ends.max() + 59) / 60 * 60,
-                importable = if (fixed.isEmpty() && start >= thisWeek) prevFixed else emptyList(),
+                importable = if (fixed.isEmpty() && start >= thisWeek) prevFixed.filter { importDateOf(it.date, today) != null } else emptyList(),
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -177,27 +181,37 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
     /** 방금 지난주에서 불러온 고정 일정. 되돌리기 안내가 떠 있는 동안만 있다. */
     val imported: StateFlow<List<FixedEventEntity>?> = _imported.asStateFlow()
 
-    private var importing = false
+    private val _failure = MutableStateFlow<String?>(null)
 
-    /** 지난주 일정 [events] 를 한 주 뒤 같은 요일·시각에 복사한다. 원본은 그대로 둔다. 두 번 눌러도 한 번만 넣는다. */
-    fun importFixed(events: List<FixedEventEntity>) {
-        if (events.isEmpty() || importing) return
-        importing = true
-        viewModelScope.launch {
-            try {
-                val copies = events.map { it.copy(date = it.date.plus(1, DateTimeUnit.WEEK)) }
-                val ids = repository.saveFixedEvents(copies)
-                _imported.value = copies.zip(ids) { e, id -> e.copy(id = id) }
-            } finally {
-                importing = false
-            }
-        }
+    /** 불러오기·되돌리기가 실패했을 때 알릴 말. 알린 뒤 [clearFailure] 로 비운다. */
+    val failure: StateFlow<String?> = _failure.asStateFlow()
+
+    /** 지난주 일정 [events] 를 한 주 뒤로 복사한다. 받는 주가 이미 차 있으면 저장소가 아무것도 넣지 않는다. */
+    fun importFixed(events: List<FixedEventEntity>) = launchCatching("불러오지 못했어요") {
+        repository.importFixedEvents(events).takeIf { it.isNotEmpty() }?.let { _imported.value = it }
     }
 
     fun undoImport() {
         val events = _imported.value ?: return
         _imported.value = null
-        viewModelScope.launch { repository.deleteFixedEvents(events) }
+        launchCatching("되돌리지 못했어요") { repository.deleteFixedEvents(events) }
+    }
+
+    fun clearFailure() {
+        _failure.value = null
+    }
+
+    private fun launchCatching(failureText: String, action: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 트랜잭션이라 반쯤 저장된 것은 없다. 앱을 죽이지 않고 알리기만 한다.
+                _failure.value = failureText
+            }
+        }
     }
 
     fun clearImported() {

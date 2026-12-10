@@ -100,6 +100,8 @@ fun WeekScreen(
     var importDismissed by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var importOpen by remember { mutableStateOf(false) }
     val showImport = state.importable.isNotEmpty() && state.weekStart.toEpochDays() !in importDismissed
+    // 시트가 떠 있는 사이 배너가 사라지면 시트도 닫힌 것으로 둔다. 남겨 두면 다른 빈 주에서 저절로 열린다.
+    LaunchedEffect(showImport) { if (!showImport) importOpen = false }
     if (importOpen && showImport) {
         ImportFixedSheet(
             state.importable,
@@ -113,10 +115,21 @@ fun WeekScreen(
         val events = imported ?: return@LaunchedEffect
         // 화면을 떠나 안내가 끊기면 되돌리기 기회도 끝난다. 돌아와서 옛 안내가 다시 뜨면 그사이 고친 일정을 지울 수 있다.
         try {
-            val result = snackbar.showSnackbar("고정 일정 ${events.size}개를 불러왔어요", actionLabel = "되돌리기", duration = SnackbarDuration.Short)
+            // 이미 배치를 시작한 주라면 가변 일정이 새 고정 일정과 겹칠 수 있다. 배치는 사용자가 누를 때만 바뀐다.
+            val text = if (state.isStarted) "고정 일정 ${events.size}개를 불러왔어요. 겹치면 다시 짜기를 눌러 주세요" else "고정 일정 ${events.size}개를 불러왔어요"
+            val result = snackbar.showSnackbar(text, actionLabel = "되돌리기", duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) viewModel.undoImport()
         } finally {
             viewModel.clearImported()
+        }
+    }
+    val failure by viewModel.failure.collectAsStateWithLifecycle()
+    LaunchedEffect(failure) {
+        val text = failure ?: return@LaunchedEffect
+        try {
+            snackbar.showSnackbar(text)
+        } finally {
+            viewModel.clearFailure()
         }
     }
 
