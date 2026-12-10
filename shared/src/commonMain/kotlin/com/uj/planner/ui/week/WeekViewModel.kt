@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.uj.planner.data.PlaceOption
 import com.uj.planner.data.PlannerRepository
+import com.uj.planner.data.entity.FixedEventEntity
 import com.uj.planner.data.entity.FlexTaskEntity
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.domain.PlaceCheck
@@ -23,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
 /** 그리드에 그릴 블록 하나. 고정 일정이면 [status]·[color] 가 null 이다. */
@@ -57,6 +59,8 @@ data class WeekUiState(
     val isEmpty: Boolean,
     val gridStartMin: Int,
     val gridEndMin: Int,
+    /** 이 주에 고정 일정이 없을 때 지난주 것. 불러오기를 권한다. 지나간 주이거나 이 주에 하나라도 있으면 비어 있다. */
+    val importable: List<FixedEventEntity> = emptyList(),
 ) {
     val isThisWeek get() = weekStart == thisWeekStart
     val isPast get() = weekStart < thisWeekStart
@@ -71,12 +75,14 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
 
     val state: StateFlow<WeekUiState?> = weekStart.flatMapLatest { start ->
         combine(
-            repository.observeFixedEvents(start, weekEndOf(start)),
+            repository.observeFixedEvents(start, weekEndOf(start)).combine(
+                start.minus(1, DateTimeUnit.WEEK).let { prev -> repository.observeFixedEvents(prev, weekEndOf(prev)) },
+            ) { now, prev -> now to prev },
             repository.observeFlexTasks(),
             repository.observeWeek(start),
             repository.observeUnplaced(start).combine(repository.observeWeekStarted(start)) { u, started -> u to started },
             repository.observeAvailability(),
-        ) { fixed, tasks, placements, (unplaced, started), availability ->
+        ) { (fixed, prevFixed), tasks, placements, (unplaced, started), availability ->
             val tasksById = tasks.associateBy { it.id }
             val blocks = fixed.map {
                 WeekBlock(it.title, it.dayOfWeek, it.startMin, it.startMin + it.durationMin, fixedId = it.id)
@@ -103,6 +109,7 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
                 isEmpty = fixed.isEmpty() && tasks.isEmpty(),
                 gridStartMin = starts.min() / 60 * 60,
                 gridEndMin = (ends.max() + 59) / 60 * 60,
+                importable = if (fixed.isEmpty() && start >= thisWeek) prevFixed else emptyList(),
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -163,6 +170,38 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
             // 시트를 연 사이 그 자리가 막혔다. 새로 계산한 목록으로 다시 띄워 못 놓는 이유를 보여 준다.
             if (repository.placeTask(taskId, p.weekStart, p.dayOfWeek, p.startMin) != PlaceCheck.OK) openPicker(p.dayOfWeek, p.startMin)
         }
+    }
+
+    private val _imported = MutableStateFlow<List<FixedEventEntity>?>(null)
+
+    /** 방금 지난주에서 불러온 고정 일정. 되돌리기 안내가 떠 있는 동안만 있다. */
+    val imported: StateFlow<List<FixedEventEntity>?> = _imported.asStateFlow()
+
+    private var importing = false
+
+    /** 지난주 일정 [events] 를 한 주 뒤 같은 요일·시각에 복사한다. 원본은 그대로 둔다. 두 번 눌러도 한 번만 넣는다. */
+    fun importFixed(events: List<FixedEventEntity>) {
+        if (events.isEmpty() || importing) return
+        importing = true
+        viewModelScope.launch {
+            try {
+                val copies = events.map { it.copy(date = it.date.plus(1, DateTimeUnit.WEEK)) }
+                val ids = repository.saveFixedEvents(copies)
+                _imported.value = copies.zip(ids) { e, id -> e.copy(id = id) }
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    fun undoImport() {
+        val events = _imported.value ?: return
+        _imported.value = null
+        viewModelScope.launch { repository.deleteFixedEvents(events) }
+    }
+
+    fun clearImported() {
+        _imported.value = null
     }
 
     fun beginMove(placementId: Long) {
