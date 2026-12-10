@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -54,7 +57,6 @@ import com.uj.planner.ui.DAY_NAMES
 import com.uj.planner.ui.pad2
 import com.uj.planner.ui.theme.AxisStyle
 import com.uj.planner.ui.theme.PlannerColors
-import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -83,26 +85,58 @@ data class MoveTarget(val block: WeekBlock, val dayOfWeek: Int, val startMin: In
     val endMin get() = startMin + block.endMin - block.startMin
 }
 
-private class GridGeometry(val columnWidth: Dp, val rowHeight: Dp, private val gridStartMin: Int) {
-    fun x(dayOfWeek: Int): Dp = AXIS_WIDTH + columnWidth * (dayOfWeek - 1)
+/** 넓힌 요일 열이 다른 열의 몇 배인지. 플립7 본화면에서 넓힌 열이 약 150dp, 나머지가 두세 글자 폭이 된다. */
+private const val EXPANDED_WEIGHT = 4f
+
+/** 요일 열의 폭 비율. 머리줄과 그리드가 이 하나를 같이 써야 열이 맞는다. */
+private fun dayWeight(dayOfWeek: Int, expandedDay: Int?) = if (dayOfWeek == expandedDay) EXPANDED_WEIGHT else 1f
+
+private class GridGeometry(gridWidth: Dp, expandedDay: Int?, val rowHeight: Dp, private val gridStartMin: Int) {
+    private val widths: List<Dp>
+    private val starts: List<Dp>
+
+    init {
+        val unit = (gridWidth - AXIS_WIDTH - GRID_END_PADDING) / (1..7).sumOf { dayWeight(it, expandedDay).toDouble() }.toFloat()
+        widths = (1..7).map { unit * dayWeight(it, expandedDay) }
+        starts = widths.runningFold(AXIS_WIDTH) { x, w -> x + w }.dropLast(1)
+    }
+
+    val columnsEnd: Dp get() = starts.last() + widths.last()
+    fun x(dayOfWeek: Int): Dp = starts[dayOfWeek - 1]
+    fun width(dayOfWeek: Int): Dp = widths[dayOfWeek - 1]
+
+    /** [x] 가 든 요일. 열 바깥이면 가까운 끝 열(왼쪽이면 월, 오른쪽이면 일). */
+    fun dayAt(x: Dp): Int = (1..7).firstOrNull { x < starts[it - 1] + widths[it - 1] } ?: 7
     fun y(min: Int): Dp = rowHeight * ((min - gridStartMin) / GRID_MIN.toFloat())
     fun height(startMin: Int, endMin: Int): Dp = y(endMin) - y(startMin)
 }
 
-/** 요일·날짜 머리줄. 아래 [WeekGrid] 와 열이 맞도록 같은 축 폭과 여백을 쓴다. */
+/**
+ * 요일·날짜 머리줄. 아래 [WeekGrid] 와 열이 맞도록 같은 축 폭과 여백, 같은 열 비율을 쓴다.
+ * 요일을 누르면 [onDayTap] 으로 알린다 — 그 열을 넓혀 이름을 다 보이게 하는 데 쓴다.
+ */
 @Composable
-fun DayHeader(weekStart: LocalDate, today: LocalDate, modifier: Modifier = Modifier) {
+fun DayHeader(weekStart: LocalDate, today: LocalDate, expandedDay: Int?, onDayTap: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Spacer(Modifier.width(AXIS_WIDTH))
         DAY_NAMES.forEachIndexed { i, name ->
             val date = weekStart.plus(i, DateTimeUnit.DAY)
             val isToday = date == today
+            val expanded = expandedDay == i + 1
             val labelColor = when {
                 isToday -> MaterialTheme.colorScheme.primary
                 i >= 5 -> PlannerColors.Faint
                 else -> PlannerColors.Muted
             }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.weight(dayWeight(i + 1, expandedDay))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (expanded) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                    // selectable 이라 TalkBack 이 펼친 상태를 "선택됨" 으로 읽는다.
+                    .selectable(selected = expanded, role = Role.Tab) { onDayTap(i + 1) }
+                    .padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
                     name,
                     style = MaterialTheme.typography.labelSmall,
@@ -147,6 +181,8 @@ fun WeekGrid(
     onMoveEnd: (WeekBlock, MoveTarget?) -> Unit,
     /** 빈 시간을 눌렀다(요일, 분). null 이면 빈 시간을 눌러도 아무 일도 없다. */
     onEmptyTap: ((Int, Int) -> Unit)?,
+    /** 넓혀 둔 요일. [DayHeader] 에 넘긴 것과 같은 값이어야 열이 맞는다. */
+    expandedDay: Int?,
     modifier: Modifier = Modifier,
     detail: @Composable (WeekBlock) -> Unit,
 ) {
@@ -163,19 +199,22 @@ fun WeekGrid(
             else -> ((maxHeight - GRID_TOP_PADDING - GRID_BOTTOM_PADDING) / rows).coerceAtLeast(MIN_ROW_HEIGHT)
         }
         val gridHeight = rowHeight * rows
-        val geometry = GridGeometry((gridWidth - AXIS_WIDTH - GRID_END_PADDING) / 7, rowHeight, state.gridStartMin)
+        val geometry = remember(gridWidth, expandedDay, rowHeight, state.gridStartMin) {
+            GridGeometry(gridWidth, expandedDay, rowHeight, state.gridStartMin)
+        }
         // 끄는 블록과 끌린 거리를 따로 둔다. 거리는 픽셀마다 바뀌므로 그리기 단계(graphicsLayer)와 아래 derivedStateOf
         // 안에서만 읽는다 — 그래야 손가락이 움직일 때마다 모든 블록이 다시 구성되지 않는다.
         var dragging by remember { mutableStateOf<WeekBlock?>(null) }
         var dragOffset by remember { mutableStateOf(Offset.Zero) }
 
         // 가리키는 자리는 30분·한 열 단위로만 바뀐다. derivedStateOf 라 값이 바뀔 때만 읽는 쪽이 다시 구성된다.
-        val target by remember(freeSlots, state.gridStartMin, gridWidth, rowHeight, density) {
+        val target by remember(freeSlots, geometry, density) {
             derivedStateOf {
                 dragging?.let { block ->
                     with(density) {
-                        val column = (geometry.x(block.dayOfWeek).toPx() + dragOffset.x - AXIS_WIDTH.toPx()) / geometry.columnWidth.toPx()
-                        val day = (floor(column + 0.5f).toInt() + 1).coerceIn(1, 7)
+                        // 블록 가운데가 든 열. 열 폭이 요일마다 다를 수 있어 폭으로 나누지 않고 경계와 비교한다.
+                        val center = geometry.x(block.dayOfWeek) + geometry.width(block.dayOfWeek) / 2 + dragOffset.x.toDp()
+                        val day = geometry.dayAt(center)
                         val row = ((geometry.y(block.startMin).toPx() + dragOffset.y) / rowHeight.toPx()).roundToInt()
                         val start = state.gridStartMin + row * GRID_MIN
                         val valid = freeSlots[day]?.fits(start, start + block.endMin - block.startMin) == true
@@ -221,12 +260,12 @@ fun WeekGrid(
                 // 블록보다 먼저 그려 아래에 깐다. 블록 위를 누르면 블록이 받고, 빈 곳을 누를 때만 여기로 온다.
                 val latestOnEmptyTap by rememberUpdatedState(onEmptyTap)
                 Box(
-                    Modifier.matchParentSize().pointerInput(geometry.columnWidth, rowHeight, state.gridStartMin) {
+                    Modifier.matchParentSize().pointerInput(geometry) {
                         detectTapGestures { offset ->
-                            val column = (offset.x - AXIS_WIDTH.toPx()) / geometry.columnWidth.toPx()
-                            if (column < 0f || column >= 7f) return@detectTapGestures
+                            val x = offset.x.toDp()
+                            if (x < AXIS_WIDTH || x >= geometry.columnsEnd) return@detectTapGestures
                             val minute = state.gridStartMin + (offset.y / rowHeight.toPx() * GRID_MIN).toInt()
-                            latestOnEmptyTap(column.toInt() + 1, minute)
+                            latestOnEmptyTap(geometry.dayAt(x), minute)
                         }
                     },
                 )
@@ -239,7 +278,7 @@ fun WeekGrid(
                     if (end > start) {
                         Box(
                             Modifier.offset(geometry.x(slot.dayOfWeek), geometry.y(start))
-                                .size(geometry.columnWidth, geometry.height(start, end))
+                                .size(geometry.width(slot.dayOfWeek), geometry.height(start, end))
                                 .padding(horizontal = 2.dp, vertical = 1.dp)
                                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f), RoundedCornerShape(BLOCK_RADIUS)),
                         )
@@ -248,7 +287,7 @@ fun WeekGrid(
                 target?.takeIf { it.valid }?.let { t ->
                     Box(
                         Modifier.offset(geometry.x(t.dayOfWeek), geometry.y(t.startMin))
-                            .size(geometry.columnWidth, geometry.height(t.startMin, t.endMin))
+                            .size(geometry.width(t.dayOfWeek), geometry.height(t.startMin, t.endMin))
                             .padding(horizontal = 2.dp, vertical = 1.dp)
                             .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(BLOCK_RADIUS)),
                     )
@@ -263,7 +302,7 @@ fun WeekGrid(
                 val inProgress = block.status == PlacementStatus.PLANNED && date == today && nowMin in block.startMin until block.endMin
                 val movable = block.status == PlacementStatus.PLANNED && !state.isPast
                 val cell = Modifier.offset(geometry.x(block.dayOfWeek), geometry.y(block.startMin))
-                    .size(geometry.columnWidth, geometry.height(block.startMin, block.endMin))
+                    .size(geometry.width(block.dayOfWeek), geometry.height(block.startMin, block.endMin))
 
                 if (isDragged) BlockGhost(block, cell)
                 BlockView(
@@ -316,7 +355,7 @@ fun WeekGrid(
                     Modifier.matchParentSize().zIndex(2f)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(null) },
                 )
-                val x = (geometry.x(selected.dayOfWeek) + geometry.columnWidth / 2 - DETAIL_CARD_WIDTH / 2)
+                val x = (geometry.x(selected.dayOfWeek) + geometry.width(selected.dayOfWeek) / 2 - DETAIL_CARD_WIDTH / 2)
                     .coerceIn(8.dp, gridWidth - DETAIL_CARD_WIDTH - 8.dp)
                 // 블록 아래에 띄우되, 그리드 아래쪽 블록이면 카드가 잘리지 않게 위로 올린다.
                 val below = geometry.y(selected.endMin) + 4.dp
@@ -336,7 +375,7 @@ private fun GridBackground(state: WeekUiState, now: LocalDateTime, geometry: Gri
     if (todayColumn != null) {
         Box(
             Modifier.offset(x = geometry.x(todayColumn))
-                .size(geometry.columnWidth, geometry.height(state.gridStartMin, state.gridEndMin))
+                .size(geometry.width(todayColumn), geometry.height(state.gridStartMin, state.gridEndMin))
                 .background(PlannerColors.TodayColumn, RoundedCornerShape(8.dp)),
         )
     }
@@ -364,6 +403,6 @@ private fun NowLine(state: WeekUiState, now: LocalDateTime, geometry: GridGeomet
     if (!state.isThisWeek || nowMin !in state.gridStartMin..state.gridEndMin) return
     val x = geometry.x(now.dayOfWeek.isoDayNumber)
     val color = MaterialTheme.colorScheme.error
-    Box(Modifier.offset(x, geometry.y(nowMin) - 1.dp).size(geometry.columnWidth, 2.dp).background(color))
+    Box(Modifier.offset(x, geometry.y(nowMin) - 1.dp).size(geometry.width(now.dayOfWeek.isoDayNumber), 2.dp).background(color))
     Box(Modifier.offset(x - 4.dp, geometry.y(nowMin) - 4.dp).size(8.dp).background(color, CircleShape))
 }
