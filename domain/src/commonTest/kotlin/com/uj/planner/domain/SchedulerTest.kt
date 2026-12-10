@@ -26,19 +26,54 @@ class SchedulerTest {
     ) = FlexTaskSpec(id, durationMin, times, priority, window, deadline)
 
     @Test
-    fun `주 3회 일정은 서로 다른 3일에 놓인다`() {
+    fun `주 3회 일정은 서로 떨어진 3일에 놓인다`() {
         val result = schedule(ScheduleInput(fullWeek, emptyList(), listOf(task(1, times = 3))))
 
         assertEquals(3, result.planned.size)
-        assertEquals(setOf(1, 2, 3), result.planned.map { it.dayOfWeek }.toSet())
+        // 빈 시간이 모두 같으면 이미 놓인 날과 먼 날을 고른다: 월 → 일 → 목.
+        assertEquals(setOf(1, 4, 7), result.planned.map { it.dayOfWeek }.toSet())
         assertTrue(result.unplaced.isEmpty())
+    }
+
+    @Test
+    fun `주 1회 일정 일곱 개는 하루에 하나씩 퍼진다`() {
+        val result = schedule(ScheduleInput(fullWeek, emptyList(), (1L..7L).map { task(it) }))
+
+        assertEquals((1..7).toSet(), result.planned.map { it.dayOfWeek }.toSet())
+    }
+
+    @Test
+    fun `재배치는 시작 요일 앞으로 가지 않고 같은 일정이 놓인 날과 먼 날을 고른다`() {
+        val existing = listOf(PlannedSlot(taskId = 1, dayOfWeek = 3, startMin = 8 * 60, endMin = 9 * 60))
+        val input = ScheduleInput(fullWeek, emptyList(), listOf(task(1)), existing, fromDay = 3, fromMin = 10 * 60)
+
+        val result = schedule(input)
+
+        // 목~일은 빈 시간이 같다. 수요일과 가장 먼 일요일로 간다.
+        assertEquals(7, result.planned.single().dayOfWeek)
+    }
+
+    @Test
+    fun `분산해도 마감 요일을 넘지 않는다`() {
+        val result = schedule(ScheduleInput(fullWeek, emptyList(), listOf(task(1, times = 2, deadline = 3))))
+
+        assertEquals(setOf(1, 3), result.planned.map { it.dayOfWeek }.toSet())
+    }
+
+    @Test
+    fun `빈 시간이 더 많이 남은 요일에 먼저 놓인다`() {
+        // 월·화는 고정 일정으로 반나절씩 찼다. 주 1회 일정은 수요일로 간다.
+        val fixed = listOf(FixedBlock(1, 8 * 60, 8 * 60), FixedBlock(2, 8 * 60, 8 * 60))
+        val result = schedule(ScheduleInput(fullWeek.filter { it.dayOfWeek <= 3 }, fixed, listOf(task(1))))
+
+        assertEquals(PlannedSlot(1, 3, 8 * 60, 9 * 60), result.planned.single())
     }
 
     @Test
     fun `고정 일정이 막은 시간은 피한다`() {
         val fixed = listOf(FixedBlock(dayOfWeek = 1, startMin = 8 * 60, durationMin = 120))
 
-        val result = schedule(ScheduleInput(fullWeek, fixed, listOf(task(1))))
+        val result = schedule(ScheduleInput(fullWeek.filter { it.dayOfWeek == 1 }, fixed, listOf(task(1))))
 
         assertEquals(PlannedSlot(1, 1, 10 * 60, 11 * 60), result.planned.single())
     }
@@ -120,7 +155,7 @@ class SchedulerTest {
             PlannedSlot(taskId = 9, dayOfWeek = 2, startMin = 8 * 60, endMin = 9 * 60),
         )
 
-        val result = schedule(ScheduleInput(fullWeek, emptyList(), listOf(task(1)), existing))
+        val result = schedule(ScheduleInput(fullWeek.filter { it.dayOfWeek <= 2 }, emptyList(), listOf(task(1)), existing))
 
         // 월요일은 이미 같은 일정이 있어 건너뛰고, 화요일은 다른 일정이 08~09 를 차지해 09:00 부터다.
         assertEquals(PlannedSlot(1, 2, 9 * 60, 10 * 60), result.planned.single())
@@ -128,7 +163,7 @@ class SchedulerTest {
 
     @Test
     fun `지난 시간에는 배치하지 않는다`() {
-        val input = ScheduleInput(fullWeek, emptyList(), listOf(task(1)), fromDay = 3, fromMin = 14 * 60 + 10)
+        val input = ScheduleInput(fullWeek.filter { it.dayOfWeek == 3 }, emptyList(), listOf(task(1)), fromDay = 3, fromMin = 14 * 60 + 10)
 
         val result = schedule(input)
 
@@ -140,7 +175,7 @@ class SchedulerTest {
     fun `시작 시각은 30분 격자에 맞춘다`() {
         val fixed = listOf(FixedBlock(1, 8 * 60, 75)) // 09:15 에 끝난다
 
-        val result = schedule(ScheduleInput(fullWeek, fixed, listOf(task(1))))
+        val result = schedule(ScheduleInput(fullWeek.filter { it.dayOfWeek == 1 }, fixed, listOf(task(1))))
 
         assertEquals(9 * 60 + 30, result.planned.single().startMin)
     }
