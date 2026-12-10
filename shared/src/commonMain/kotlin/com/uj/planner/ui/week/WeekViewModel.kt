@@ -177,13 +177,20 @@ class WeekViewModel(private val repository: PlannerRepository) : ViewModel() {
     /** 방금 지난주에서 불러온 고정 일정. 되돌리기 안내가 떠 있는 동안만 있다. */
     val imported: StateFlow<List<FixedEventEntity>?> = _imported.asStateFlow()
 
-    /** 지난주 일정 [events] 를 한 주 뒤 같은 요일·시각에 복사한다. 원본은 그대로 둔다. */
+    private var importing = false
+
+    /** 지난주 일정 [events] 를 한 주 뒤 같은 요일·시각에 복사한다. 원본은 그대로 둔다. 두 번 눌러도 한 번만 넣는다. */
     fun importFixed(events: List<FixedEventEntity>) {
-        if (events.isEmpty()) return
+        if (events.isEmpty() || importing) return
+        importing = true
         viewModelScope.launch {
-            val copies = events.map { it.copy(date = it.date.plus(1, DateTimeUnit.WEEK)) }
-            val ids = repository.saveFixedEvents(copies)
-            _imported.value = copies.zip(ids) { e, id -> e.copy(id = id) }
+            try {
+                val copies = events.map { it.copy(date = it.date.plus(1, DateTimeUnit.WEEK)) }
+                val ids = repository.saveFixedEvents(copies)
+                _imported.value = copies.zip(ids) { e, id -> e.copy(id = id) }
+            } finally {
+                importing = false
+            }
         }
     }
 

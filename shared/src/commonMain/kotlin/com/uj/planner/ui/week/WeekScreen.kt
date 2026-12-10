@@ -111,8 +111,13 @@ fun WeekScreen(
     val imported by viewModel.imported.collectAsStateWithLifecycle()
     LaunchedEffect(imported) {
         val events = imported ?: return@LaunchedEffect
-        val result = snackbar.showSnackbar("고정 일정 ${events.size}개를 불러왔어요", actionLabel = "되돌리기", duration = SnackbarDuration.Short)
-        if (result == SnackbarResult.ActionPerformed) viewModel.undoImport() else viewModel.clearImported()
+        // 화면을 떠나 안내가 끊기면 되돌리기 기회도 끝난다. 돌아와서 옛 안내가 다시 뜨면 그사이 고친 일정을 지울 수 있다.
+        try {
+            val result = snackbar.showSnackbar("고정 일정 ${events.size}개를 불러왔어요", actionLabel = "되돌리기", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoImport()
+        } finally {
+            viewModel.clearImported()
+        }
     }
 
     Scaffold(
