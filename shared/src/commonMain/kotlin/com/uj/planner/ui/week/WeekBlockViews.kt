@@ -4,12 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
@@ -37,7 +40,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.ui.DAY_NAMES
-import com.uj.planner.ui.abbreviate
 import com.uj.planner.ui.formatRange
 import com.uj.planner.ui.formatTime
 import com.uj.planner.ui.icons.UjIcons
@@ -50,6 +52,12 @@ private val BLOCK_SHAPE = RoundedCornerShape(BLOCK_RADIUS)
 
 /** 한 시간 블록의 높이. 이보다 낮으면 2행(시작 시각)을 그리지 않는다. */
 private const val TWO_LINE_MIN = 60
+
+/**
+ * 줄 수를 셀 때 봐주는 한 줄의 비율. 행 높이는 남는 높이에서 계산돼 1시간이 44dp 를 살짝 밑돌 수 있는데,
+ * 그때 두 줄이 한 줄로 떨어지지 않게 한다. 넘친 1~2dp 는 블록 안쪽 여백(3dp)이 받는다.
+ */
+private const val LINE_SLACK = 0.25f
 
 val PlacementStatus?.label: String
     get() = when (this) {
@@ -76,8 +84,8 @@ internal fun DrawScope.outline(color: Color, width: Dp, gap: Dp = 0.dp, dashed: 
 }
 
 /**
- * 그리드의 블록 하나. 53dp 열에는 이름이 들어가지 않으므로 색과 앞 두 글자로 구분하고, 상태는 아이콘과 테두리로 보인다.
- * 고정 일정은 대개 길어서 한 시간 이상이면 이름을 다 쓴다.
+ * 그리드의 블록 하나. 이름은 블록 크기에 들어가는 만큼 줄을 바꿔 보이고, 상태는 아이콘과 테두리로 보인다.
+ * 열이 넓으면(가로 화면·태블릿) 그만큼 더 보인다. 잘린 나머지는 탭해서 상세 카드로 본다.
  */
 @Composable
 fun BlockView(block: WeekBlock, inProgress: Boolean, dragging: Boolean, modifier: Modifier = Modifier) {
@@ -124,21 +132,37 @@ fun BlockView(block: WeekBlock, inProgress: Boolean, dragging: Boolean, modifier
             }
             .padding(horizontal = 4.dp, vertical = 3.dp),
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    text = if (block.isFixed && duration >= TWO_LINE_MIN) block.title else abbreviate(block.title),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = fg,
-                    textDecoration = if (struck) TextDecoration.LineThrough else null,
-                    maxLines = if (block.isFixed && duration >= TWO_LINE_MIN * 2) 2 else 1,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.weight(1f),
-                )
-                if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
+        // 이름은 줄여 쓰지 않는다. 시작 시각 줄을 뺀 높이에 온전히 들어가는 줄 수만큼 줄을 바꿔 그린다.
+        BoxWithConstraints {
+            val titleStyle = MaterialTheme.typography.labelSmall
+            val showTime = duration >= TWO_LINE_MIN
+            val lines = with(LocalDensity.current) {
+                val timeHeight = if (showTime) BlockSubStyle.lineHeight.toPx() else 0f
+                ((constraints.maxHeight - timeHeight) / titleStyle.lineHeight.toPx() + LINE_SLACK).toInt().coerceAtLeast(1)
             }
-            if (duration >= TWO_LINE_MIN) {
-                Text(formatTime(block.startMin), style = BlockSubStyle, color = fg.copy(alpha = 0.8f), maxLines = 1)
+            Column {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = block.title,
+                        style = titleStyle,
+                        color = fg,
+                        textDecoration = if (struck) TextDecoration.LineThrough else null,
+                        maxLines = lines,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
+                }
+                if (showTime) {
+                    // LINE_SLACK 로 이름이 한 줄 더 차지하면 Column 에 남는 높이가 모자라다. 높이 제한 없이 재서 여백으로 넘치게 둔다.
+                    Text(
+                        formatTime(block.startMin),
+                        style = BlockSubStyle,
+                        color = fg.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        modifier = Modifier.wrapContentHeight(Alignment.Top, unbounded = true),
+                    )
+                }
             }
         }
     }
@@ -154,7 +178,7 @@ fun BlockGhost(block: WeekBlock, modifier: Modifier = Modifier) {
     )
 }
 
-/** 블록을 탭하면 뜨는 카드. 그리드에서는 이름이 두 글자로 줄어 있으므로 여기서 전체를 보여 준다. */
+/** 블록을 탭하면 뜨는 카드. 그리드에서는 이름이 블록 크기만큼만 보이므로 여기서 전체를 보여 준다. */
 @Composable
 fun BlockDetailCard(
     block: WeekBlock,
