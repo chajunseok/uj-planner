@@ -118,24 +118,31 @@ fun Stepper(
     minusEnabled: Boolean = true,
     plusEnabled: Boolean = true,
     stepLabel: String = "",
+    onValueClick: (() -> Unit)? = null,
 ) {
     Row(modifier.height(56.dp).outlinedBox(), verticalAlignment = Alignment.CenterVertically) {
         StepCell(UjIcons.Remove, "$stepLabel 줄이기", minusEnabled, onMinus)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
-            Text(value, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
-            if (unit.isNotEmpty()) {
-                Text(unit, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PlannerColors.Muted, modifier = Modifier.padding(start = 2.dp, bottom = 3.dp))
+        Box(Modifier.weight(1f).fillMaxHeight().valueClick(stepLabel, onValueClick), contentAlignment = Alignment.Center) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(value, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                if (unit.isNotEmpty()) {
+                    Text(unit, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PlannerColors.Muted, modifier = Modifier.padding(start = 2.dp, bottom = 3.dp))
+                }
             }
         }
         StepCell(UjIcons.Add, "$stepLabel 늘리기", plusEnabled, onPlus)
     }
 }
 
-/** 시각 칸 + 붙어 있는 −30분 / +30분. */
+/** 값 칸을 누르면 [onClick] 으로 직접 입력을 연다. null 이면 눌리지 않는다. */
+private fun Modifier.valueClick(label: String, onClick: (() -> Unit)?): Modifier =
+    if (onClick == null) this else clickable(onClickLabel = "$label 직접 입력", role = Role.Button, onClick = onClick)
+
+/** 시각 칸 + 붙어 있는 −30분 / +30분. 시각 칸을 누르면 [onValueClick] 으로 직접 입력한다. */
 @Composable
-fun TimeStepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, minusEnabled: Boolean, plusEnabled: Boolean, stepLabel: String) {
+fun TimeStepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, minusEnabled: Boolean, plusEnabled: Boolean, stepLabel: String, onValueClick: () -> Unit) {
     Row(Modifier.height(56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f).fillMaxHeight().outlinedBox(), contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(1f).fillMaxHeight().outlinedBox().valueClick(stepLabel, onValueClick), contentAlignment = Alignment.Center) {
             Text(value, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
         }
         Row(Modifier.outlinedBox()) {
@@ -222,11 +229,12 @@ private fun RowScope.SegmentCell(label: String, selected: Boolean, onClick: () -
 private val DURATION_PRESETS = listOf(30, 60, 90, 120, 180)
 private const val MAX_DURATION = 12 * 60
 
-/** 소요시간. 자주 쓰는 값은 칩으로, 그 밖은 "직접" 을 골라 30분 단위로 맞춘다. */
+/** 소요시간. 자주 쓰는 값은 칩으로, 그 밖은 "직접" 을 골라 30분씩 맞추거나 값을 눌러 분 단위로 넣는다. */
 @Composable
 fun DurationPicker(durationMin: Int, onChange: (Int) -> Unit, gap: Dp = 8.dp) {
     // 값은 편집 화면이 뜬 뒤에 비동기로 들어온다. 그래서 "직접" 여부를 처음 값으로 굳히지 않고 매번 값에서 다시 본다.
     var customChosen by rememberSaveable { mutableStateOf(false) }
+    var typing by rememberSaveable { mutableStateOf(false) }
     val custom = customChosen || durationMin !in DURATION_PRESETS
     val options = DURATION_PRESETS.map { it to if (it == 90) "1.5시간" else formatDuration(it) } + (null to "직접")
     ChoiceChips<Int?>(
@@ -247,6 +255,14 @@ fun DurationPicker(durationMin: Int, onChange: (Int) -> Unit, gap: Dp = 8.dp) {
             minusEnabled = durationMin > GRID_MIN,
             plusEnabled = durationMin < MAX_DURATION,
             stepLabel = "소요시간",
+            onValueClick = { typing = true },
         )
+    }
+    if (typing) {
+        TimeInputDialog("소요시간", durationMin, onDismiss = { typing = false }) {
+            if (it !in 1..MAX_DURATION) return@TimeInputDialog "1분부터 ${MAX_DURATION / 60}시간까지 넣을 수 있어요"
+            onChange(it)
+            null
+        }
     }
 }
