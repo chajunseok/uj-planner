@@ -47,10 +47,14 @@ object StartAlarm {
     /** 앱 안의 알림 스위치. 시스템 권한과 따로, 사용자가 앱에서 끌 수 있다. 처음엔 켜져 있다. */
     fun isOn(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)
 
-    /** 스위치를 바꾸고 알람을 거기에 맞춘다 — 끄면 걸린 알람을 지우고, 켜면 다음 시작 시각에 다시 건다. */
-    suspend fun setOn(context: Context, on: Boolean) {
+    /**
+     * 스위치를 바꾸고 알람을 거기에 맞춘다 — 끄면 걸린 알람을 지우고, 켜면 다음 시작 시각에 다시 건다.
+     * 값은 바로 적고, 다시 걸기는 앱 범위에서 한다. 연달아 눌러도 마지막 값으로 걸리고, 화면을 떠나도 끊기지 않는다.
+     */
+    fun setOn(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_ON, on) }
-        reschedule(context)
+        val app = context.applicationContext as PlannerApp
+        app.appScope.launch { reschedule(app) }
     }
 
     /** goAsync 가 주는 10초 안에 끝낸다. */

@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,8 +35,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.uj.planner.StartAlarm
 import com.uj.planner.ui.theme.PlannerColors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /**
  * 설정 화면의 "알림" 블록. 일정 시작 알림을 켜고 끄는 스위치 하나다.
@@ -51,7 +48,6 @@ import kotlinx.coroutines.launch
 fun ColumnScope.NotificationSection() {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val scope = rememberCoroutineScope()
     var allowed by remember { mutableStateOf(notificationsEnabled(context)) }
     var on by remember { mutableStateOf(StartAlarm.isOn(context)) }
     // 설정 화면에 다녀오면 바뀌어 있을 수 있다.
@@ -69,7 +65,7 @@ fun ColumnScope.NotificationSection() {
 
     fun toggle(next: Boolean) {
         on = next
-        scope.launch(Dispatchers.IO) { StartAlarm.setOn(context.applicationContext, next) }
+        StartAlarm.setOn(context, next)
         if (!next || allowed) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissionGranted(context)) {
             request.launch(Manifest.permission.POST_NOTIFICATIONS)
