@@ -30,9 +30,13 @@
             </intent-filter>
         </activity>
 
-        <!-- 시스템 방송을 받으려고 export 한다. 알림 내용은 늘 DB 에서 읽으니 밖에서 보낸 방송으로 거짓 알림을 띄울 수 없다. -->
         <receiver
             android:name=".StartAlarmReceiver"
+            android:exported="false" />
+
+        <!-- 시스템 방송을 받으려고 export 한다. 하는 일은 알람 다시 걸기뿐이다. -->
+        <receiver
+            android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

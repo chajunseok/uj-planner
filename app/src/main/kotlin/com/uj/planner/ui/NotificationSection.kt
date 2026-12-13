@@ -1,12 +1,13 @@
 package com.uj.planner.ui
 
 import android.Manifest
-import android.app.Activity
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ColumnScope
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.uj.planner.StartAlarm
 import com.uj.planner.ui.icons.UjIcons
 import com.uj.planner.ui.settings.PillButton
 import com.uj.planner.ui.theme.PlannerColors
@@ -39,6 +41,7 @@ import com.uj.planner.ui.theme.PlannerColors
 @Composable
 fun ColumnScope.NotificationSection() {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     var enabled by remember { mutableStateOf(notificationsEnabled(context)) }
     // 설정 화면에 다녀오면 바뀌어 있을 수 있다.
     LifecycleResumeEffect(Unit) {
@@ -48,7 +51,6 @@ fun ColumnScope.NotificationSection() {
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         enabled = notificationsEnabled(context)
         // 창이 뜨지 않고 바로 거절이 돌아왔다 — 예전에 거절해 둔 것이다. 설정에서 직접 켜게 한다.
-        val activity = context as? Activity
         if (!granted && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)) {
             openNotificationSettings(context)
         }
@@ -74,8 +76,12 @@ fun ColumnScope.NotificationSection() {
     }
 }
 
-/** 권한과 앱 알림 스위치를 함께 본다. 권한이 있어도 사용자가 설정에서 끌 수 있다. */
-private fun notificationsEnabled(context: Context) = NotificationManagerCompat.from(context).areNotificationsEnabled()
+/** 권한·앱 알림 스위치·"일정 시작" 채널을 함께 본다. 권한이 있어도 사용자가 설정에서 앱이나 채널만 끌 수 있다. */
+private fun notificationsEnabled(context: Context): Boolean {
+    val manager = NotificationManagerCompat.from(context)
+    val channel = manager.getNotificationChannel(StartAlarm.CHANNEL)
+    return manager.areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
+}
 
 private fun permissionGranted(context: Context) =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
