@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.uj.planner.domain.Start
 import com.uj.planner.domain.nextStartTime
 import com.uj.planner.domain.nowLocalDateTime
@@ -40,6 +41,17 @@ object StartAlarm {
     const val CHANNEL = "start"
     private const val EXTRA_AT = "at"
     private const val TAG = "StartAlarm"
+    private const val PREFS = "app"
+    private const val KEY_ON = "start_alarm_on"
+
+    /** 앱 안의 알림 스위치. 시스템 권한과 따로, 사용자가 앱에서 끌 수 있다. 처음엔 켜져 있다. */
+    fun isOn(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true)
+
+    /** 스위치를 바꾸고 알람을 거기에 맞춘다 — 끄면 걸린 알람을 지우고, 켜면 다음 시작 시각에 다시 건다. */
+    suspend fun setOn(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_ON, on) }
+        reschedule(context)
+    }
 
     /** goAsync 가 주는 10초 안에 끝낸다. */
     private const val RECEIVER_TIMEOUT_MS = 8_000L
@@ -83,7 +95,7 @@ object StartAlarm {
 
     private fun schedule(context: Context, starts: List<Start>) {
         val alarms = context.getSystemService(AlarmManager::class.java)
-        val next = nextStartTime(starts, nowLocalDateTime())
+        val next = nextStartTime(starts, nowLocalDateTime()).takeIf { isOn(context) }
         if (next == null) {
             existingIntent(context)?.let(alarms::cancel)
             return
@@ -105,6 +117,7 @@ object StartAlarm {
 
     /** @param index 같은 시각에 시작하는 일정끼리 알림이 서로 덮어쓰지 않게 하는 순번. */
     private fun notify(context: Context, start: Start, index: Int) {
+        if (!isOn(context)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
