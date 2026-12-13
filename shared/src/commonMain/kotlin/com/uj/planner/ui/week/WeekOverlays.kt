@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -59,6 +60,23 @@ fun MoveBanner(block: WeekBlock, target: MoveTarget?) {
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+    }
+}
+
+/** 빈 주에 지난주 고정 일정을 불러오자고 권한다. 누르면 고르기 시트가 열린다. */
+@Composable
+fun ImportFixedBanner(count: Int, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    BannerRow(
+        scheme.secondaryContainer, scheme.onSecondaryContainer,
+        modifier = Modifier.clickable(onClickLabel = "불러올 일정 고르기", onClick = onOpen),
+    ) {
+        Icon(UjIcons.Replay, contentDescription = null, modifier = Modifier.size(20.dp))
+        Text("지난주 고정 일정 ${count}개를 불러올까요?", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+        Text("불러오기", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+            Icon(UjIcons.Close, contentDescription = "닫기", modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -177,7 +195,7 @@ fun EmptyCard(onAddFixed: () -> Unit, onAddFlex: () -> Unit, modifier: Modifier 
                 buildAnnotatedString {
                     append("출근, 수업, 식사처럼 매주 같은 시간에 있는 ")
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = scheme.onSurface)) { append("고정 일정") }
-                    append("이 회색 배경이 돼요. 그 사이 빈 시간에 가변 일정을 넣어 드릴게요.")
+                    append("이 바탕이 돼요. 그 사이 빈 시간에 가변 일정을 넣어 드릴게요.")
                 },
                 fontSize = 13.sp,
                 lineHeight = 20.sp,

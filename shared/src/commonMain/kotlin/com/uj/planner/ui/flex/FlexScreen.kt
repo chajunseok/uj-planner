@@ -194,7 +194,7 @@ private fun TimelineRow(item: TodayItem, last: Boolean) {
                     maxLines = 1,
                 )
                 Text(
-                    formatRange(item.startMin, item.endMin) + if (item.color == null) " · 고정" else if (missed) " · 지났어요" else "",
+                    formatRange(item.startMin, item.endMin) + if (item.status == null) " · 고정" else if (missed) " · 지났어요" else "",
                     fontSize = 11.sp,
                     color = fg.copy(alpha = 0.8f),
                 )

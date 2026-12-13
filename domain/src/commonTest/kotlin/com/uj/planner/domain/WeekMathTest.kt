@@ -54,4 +54,13 @@ class WeekMathTest {
 
         assertEquals(listOf(task(1, times = 2)), left)
     }
+
+    @Test
+    fun importDateMovesOneWeekAndSkipsPastDays() {
+        val today = monday.plus(9, DateTimeUnit.DAY) // 다음 주 수요일
+
+        assertEquals(monday.plus(9, DateTimeUnit.DAY), importDateOf(monday.plus(2, DateTimeUnit.DAY), today))
+        assertEquals(monday.plus(13, DateTimeUnit.DAY), importDateOf(monday.plus(6, DateTimeUnit.DAY), today))
+        assertNull(importDateOf(monday.plus(1, DateTimeUnit.DAY), today))
+    }
 }

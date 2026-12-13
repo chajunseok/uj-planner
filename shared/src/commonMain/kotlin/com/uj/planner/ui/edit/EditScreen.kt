@@ -35,6 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.uj.planner.domain.GRID_MIN
 import com.uj.planner.domain.model.PlannedSlot
 import com.uj.planner.domain.model.Window
+import com.uj.planner.domain.weekEndOf
 import com.uj.planner.ui.DAY_NAMES
 import com.uj.planner.ui.components.PillChip
 import com.uj.planner.ui.components.DurationPicker
@@ -60,6 +64,7 @@ import com.uj.planner.ui.components.ScreenHeader
 import com.uj.planner.ui.components.SectionLabel
 import com.uj.planner.ui.components.Segmented
 import com.uj.planner.ui.components.Stepper
+import com.uj.planner.ui.components.TimeInputDialog
 import com.uj.planner.ui.components.TimeStepper
 import com.uj.planner.ui.components.readableWidth
 import com.uj.planner.ui.formatRange
@@ -68,8 +73,11 @@ import com.uj.planner.ui.icons.UjIcons
 import com.uj.planner.ui.label
 import com.uj.planner.ui.theme.PlannerColors
 import com.uj.planner.ui.theme.TaskColor
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.number
 
 private const val LAST_START = 23 * 60 + 30
+private const val LAST_TYPED_START = 23 * 60 + 59
 private val PRIORITY_LABELS = mapOf(1 to "낮음", 2 to "보통", 3 to "높음")
 
 private val Window.icon
@@ -102,7 +110,7 @@ fun EditScreen(viewModel: EditViewModel, onClose: () -> Unit) {
                         enabled = viewModel.canSave,
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth().height(56.dp),
-                    ) { Text(if (isFixed) "저장" else "저장하고 배치", style = MaterialTheme.typography.titleSmall) }
+                    ) { Text("저장", style = MaterialTheme.typography.titleSmall) }
                     if (!viewModel.isNew) {
                         TextButton(
                             onClick = { viewModel.delete(onClose) },
@@ -131,13 +139,13 @@ fun EditScreen(viewModel: EditViewModel, onClose: () -> Unit) {
                 )
             }
             Text(
-                if (isFixed) "매주 같은 요일·시각에 반복돼요. 앱이 건드리지 않아요." else "조건만 정하면 언제 할지는 앱이 골라요.",
+                if (isFixed) "이 주에만 들어가요. 다른 주는 그 주에 따로 넣어요." else "조건을 정해 두면 가변 일정 배치나 다시 짜기를 누를 때 앱이 언제 할지 골라요.",
                 style = MaterialTheme.typography.bodySmall,
                 color = PlannerColors.Muted,
                 modifier = Modifier.padding(top = 6.dp),
             )
             if (isFixed) {
-                FixedFields(viewModel.fixed) { viewModel.fixed = it }
+                FixedFields(viewModel.fixed, viewModel.weekStart) { viewModel.fixed = it }
             } else {
                 val preview by viewModel.preview.collectAsStateWithLifecycle()
                 FlexFields(viewModel.flex, preview) { viewModel.flex = it }
@@ -160,11 +168,25 @@ private fun NameField(value: String, onChange: (String) -> Unit, modifier: Modif
 }
 
 @Composable
-private fun ColumnScope.FixedFields(form: FixedForm, onChange: (FixedForm) -> Unit) {
-    SectionLabel("이름")
-    NameField(form.title, { onChange(form.copy(title = it)) })
+private fun ColumnScope.FixedFields(form: FixedForm, weekStart: LocalDate, onChange: (FixedForm) -> Unit) {
+    // 가변 일정과 같은 배치. 고정 일정은 회색(색 없음)을 맨 앞에 하나 더 둔다.
+    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.weight(1f)) {
+            SectionLabel("이름", top = 0.dp, bottom = 6.dp)
+            NameField(form.title, { onChange(form.copy(title = it)) })
+        }
+        Column {
+            SectionLabel("색", top = 0.dp, bottom = 6.dp)
+            ColorGrid(form.colorIndex, allowNone = true) { onChange(form.copy(colorIndex = it)) }
+        }
+    }
 
-    SectionLabel("요일", hint = "여러 개 선택", top = 26.dp)
+    val weekEnd = weekEndOf(weekStart)
+    SectionLabel(
+        "요일",
+        hint = "${weekStart.month.number}.${weekStart.day} – ${weekEnd.month.number}.${weekEnd.day} · 여러 개 선택",
+        top = 26.dp,
+    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         DAY_NAMES.forEachIndexed { i, name ->
             val day = i + 1
@@ -189,14 +211,23 @@ private fun ColumnScope.FixedFields(form: FixedForm, onChange: (FixedForm) -> Un
     }
 
     SectionLabel("시작 시각", top = 26.dp)
+    var typingStart by rememberSaveable { mutableStateOf(false) }
     TimeStepper(
         value = formatTime(form.startMin),
         onMinus = { onChange(form.copy(startMin = form.startMin - GRID_MIN)) },
         onPlus = { onChange(form.copy(startMin = form.startMin + GRID_MIN)) },
-        minusEnabled = form.startMin > 0,
-        plusEnabled = form.startMin < LAST_START,
+        minusEnabled = form.startMin >= GRID_MIN,
+        plusEnabled = form.startMin + GRID_MIN <= LAST_START,
         stepLabel = "시작 시각",
+        onValueClick = { typingStart = true },
     )
+    if (typingStart) {
+        TimeInputDialog("시작 시각", form.startMin, onDismiss = { typingStart = false }) {
+            if (it !in 0..LAST_TYPED_START) return@TimeInputDialog "00:00부터 23:59까지 넣을 수 있어요"
+            onChange(form.copy(startMin = it))
+            null
+        }
+    }
 
     SectionLabel("소요시간", top = 26.dp)
     DurationPicker(form.durationMin, { onChange(form.copy(durationMin = it)) })
@@ -213,21 +244,26 @@ private fun ColumnScope.FixedFields(form: FixedForm, onChange: (FixedForm) -> Un
 }
 
 @Composable
-private fun ColorGrid(selected: Int, onSelect: (Int) -> Unit) {
+private fun ColorGrid(selected: Int?, allowNone: Boolean = false, onSelect: (Int?) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    // null 은 색 없음(회색). 고정 일정만 고를 수 있다.
+    val options: List<TaskColor?> = (if (allowNone) listOf(null) else emptyList()) + TaskColor.entries
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TaskColor.entries.chunked(4).forEach { row ->
+        options.chunked(if (allowNone) 5 else 4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { color ->
-                    val on = color.ordinal == selected
+                    val on = color?.ordinal == selected
+                    val bg = color?.bg ?: scheme.surfaceVariant
+                    val fg = color?.fg ?: scheme.onSurfaceVariant
                     val shape = RoundedCornerShape(8.dp)
                     Box(
-                        Modifier.size(28.dp).clip(shape).background(color.bg)
-                            .border(if (on) 2.dp else 1.dp, if (on) color.fg else Color.Black.copy(alpha = 0.06f), shape)
-                            .selectable(on, role = Role.RadioButton) { onSelect(color.ordinal) }
-                            .semantics { contentDescription = color.label },
+                        Modifier.size(28.dp).clip(shape).background(bg)
+                            .border(if (on) 2.dp else 1.dp, if (on) fg else Color.Black.copy(alpha = 0.06f), shape)
+                            .selectable(on, role = Role.RadioButton) { onSelect(color?.ordinal) }
+                            .semantics { contentDescription = color?.label ?: "회색" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (on) Icon(UjIcons.Check, contentDescription = null, tint = color.fg, modifier = Modifier.size(16.dp))
+                        if (on) Icon(UjIcons.Check, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -246,7 +282,7 @@ private fun ColumnScope.FlexFields(form: FlexForm, preview: List<PlannedSlot>?, 
         }
         Column {
             SectionLabel("색", top = 0.dp, bottom = 6.dp)
-            ColorGrid(form.colorIndex) { onChange(form.copy(colorIndex = it)) }
+            ColorGrid(form.colorIndex) { onChange(form.copy(colorIndex = checkNotNull(it))) }
         }
     }
 
@@ -300,15 +336,15 @@ private fun ColumnScope.FlexFields(form: FlexForm, preview: List<PlannedSlot>?, 
         val missing = form.timesPerWeek - preview.size
         PreviewLine(
             when {
-                preview.isEmpty() -> "지금 조건으로는 이번 주에 넣을 빈칸이 없어요." to ""
-                missing > 0 -> "${missing}회는 빈칸이 모자라요. 이번 주 예상: " to placed
-                else -> "저장하면 이번 주 빈칸 ${preview.size}곳에 넣어요. 지금 예상: " to placed
+                preview.isEmpty() -> "지금 빈 시간으로는 이번 주에 넣을 자리가 없어요." to ""
+                missing > 0 -> "${missing}회는 빈 시간이 모자라요. 다시 짜면 이번 주 예상: " to placed
+                else -> "다시 짜면 이번 주 ${preview.size}곳에 들어가요. 예상: " to placed
             },
         )
     }
 }
 
-/** 저장하면 어떻게 되는지 미리 보여 준다. 잡힐 자리만 진하게. */
+/** 다시 짜면 어디에 들어갈지 미리 보여 준다. 잡힐 자리만 진하게. */
 @Composable
 private fun PreviewLine(text: Pair<String, String>) {
     Row(
