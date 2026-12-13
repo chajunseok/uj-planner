@@ -9,6 +9,8 @@ import com.uj.planner.data.entity.PlacementEntity
 import com.uj.planner.data.entity.PlacementStatus
 import com.uj.planner.data.entity.PlannedWeekEntity
 import com.uj.planner.domain.Cutoff
+import com.uj.planner.domain.Start
+import com.uj.planner.domain.startOf
 import com.uj.planner.domain.PlaceCheck
 import com.uj.planner.domain.placeCheck
 import com.uj.planner.domain.cutoffFor
@@ -33,6 +35,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
 /**
@@ -78,6 +81,22 @@ class PlannerRepository(
 
     /** 사용자가 [weekStart] 주에 `가변 일정 배치` 를 눌렀는가. */
     fun observeWeekStarted(weekStart: LocalDate): Flow<Boolean> = plannedWeeks.observeStarted(weekStart)
+
+    /**
+     * [from] 전날부터 일주일 안에 시작하는 고정 일정과 아직 하지 않은 배치. 시작 시각 알림이 쓴다.
+     * 전날을 넣는 것은 자정을 넘겨 시작하는 배치가 전날 날짜로 저장되기 때문이다.
+     * 알림이 울릴 때마다 다시 읽으므로 일주일이면 충분하다.
+     */
+    fun observeStarts(from: LocalDate): Flow<List<Start>> {
+        val since = from.minus(1, DateTimeUnit.DAY)
+        val until = from.plus(1, DateTimeUnit.WEEK)
+        return combine(fixedEvents.observeBetween(since, until), placements.observeBetween(since, until), flexTasks.observeAll()) { fixed, placed, tasks ->
+            val titles = tasks.associate { it.id to it.title }
+            fixed.map { Start(it.title, startOf(it.date, it.startMin)) } +
+                placed.filter { it.status == PlacementStatus.PLANNED }
+                    .mapNotNull { p -> titles[p.flexTaskId]?.let { Start(it, startOf(p.date, p.startMin)) } }
+        }
+    }
 
     fun observeFlexTasks(): Flow<List<FlexTaskEntity>> = flexTasks.observeAll()
 
