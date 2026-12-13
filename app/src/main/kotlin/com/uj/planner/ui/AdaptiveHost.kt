@@ -35,6 +35,9 @@ fun AdaptiveHost(repository: PlannerRepository, backup: Backup) {
         repository = repository,
         fold = fold,
         version = appVersion(),
-        dataSection = { settings -> AndroidDataSection(backup, settings) },
+        dataSection = { settings ->
+            NotificationSection()
+            AndroidDataSection(backup, settings)
+        },
     )
 }

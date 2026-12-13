@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 일정 시작 시각 알림. 13 이상은 알림 권한을 실행 중에 받는다.
+         정확한 알람: 13 이상은 USE_EXACT_ALARM(캘린더·플래너 앱용, 설치 때 허용), 12 는 SCHEDULE_EXACT_ALARM(기본 허용). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- allowBackup=false: 로컬 전용 앱이다. 일정 DB 를 클라우드 자동 백업에 싣지 않는다.
          Android 12+ 에서는 이 값이 클라우드 백업만 끄고 기기 간 직접 전송은 남긴다 — 의도한 동작이다.
          lint 의 DataExtractionRules 경고는 이 때문에 그대로 둔다. -->
@@ -22,5 +29,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 시스템 방송을 받으려고 export 한다. 알림 내용은 늘 DB 에서 읽으니 밖에서 보낸 방송으로 거짓 알림을 띄울 수 없다. -->
+        <receiver
+            android:name=".StartAlarmReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
