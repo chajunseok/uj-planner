@@ -87,6 +87,10 @@ class EditViewModel(
     private var originalFixed: List<FixedEventEntity> = emptyList()
     private var originalFlex: FlexTaskEntity? = null
 
+    /** 여러 요일에 걸친 고정 일정에서 사용자가 누른 블록의 요일. 이 요일만 지울 수 있다. 한 요일뿐이면 null. */
+    var tappedDay by mutableStateOf<Int?>(null)
+        private set
+
     /** 지금 저장하면 이번 주 어디에 놓일지. 계산 전이거나 조건이 말이 안 되면 null. */
     val preview: StateFlow<List<PlannedSlot>?> = snapshotFlow { flex }
         .debounce(150)
@@ -100,8 +104,10 @@ class EditViewModel(
                 initialKind == EditKind.FIXED -> repository.fixedEventSeries(id).takeIf { it.isNotEmpty() }?.let { series ->
                     originalFixed = series
                     val one = series.first()
+                    val days = series.map { it.dayOfWeek }.toSet()
+                    if (days.size > 1) tappedDay = series.find { it.id == id }?.dayOfWeek
                     weekStart = weekStartOf(one.date)
-                    fixed = FixedForm(one.title, series.map { it.dayOfWeek }.toSet(), one.startMin, one.durationMin, one.colorIndex)
+                    fixed = FixedForm(one.title, days, one.startMin, one.durationMin, one.colorIndex)
                 }
                 else -> repository.observeFlexTasks().first().find { it.id == id }?.let {
                     originalFlex = it
@@ -128,6 +134,11 @@ class EditViewModel(
     fun delete(onDeleted: () -> Unit) = launchCatching(onDeleted) {
         if (originalFixed.isNotEmpty()) repository.deleteFixedEvents(originalFixed)
         originalFlex?.let { repository.deleteFlexTask(it) }
+    }
+
+    /** 누른 요일만 지운다. 같이 등록한 다른 요일은 그대로 남는다. */
+    fun deleteTappedDay(onDeleted: () -> Unit) = launchCatching(onDeleted) {
+        repository.deleteFixedEvents(originalFixed.filter { it.dayOfWeek == tappedDay })
     }
 
     private fun launchCatching(onSuccess: () -> Unit, action: suspend () -> Unit) {
