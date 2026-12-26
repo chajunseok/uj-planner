@@ -112,14 +112,12 @@ fun EditScreen(viewModel: EditViewModel, onClose: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     ) { Text("저장", style = MaterialTheme.typography.titleSmall) }
                     if (!viewModel.isNew) {
-                        TextButton(
-                            onClick = { viewModel.delete(onClose) },
-                            enabled = !viewModel.busy,
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                        ) {
-                            Icon(UjIcons.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Text("이 일정 삭제", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                        val tapped = viewModel.tappedFixed
+                        Row(Modifier.fillMaxWidth()) {
+                            if (tapped != null) {
+                                DeleteButton("${DAY_NAMES[tapped.dayOfWeek - 1]}요일만 삭제", !viewModel.busy, Modifier.weight(1f)) { viewModel.deleteTappedDay(onClose) }
+                            }
+                            DeleteButton(if (tapped != null) "모든 요일 삭제" else "이 일정 삭제", !viewModel.busy, Modifier.weight(1f)) { viewModel.delete(onClose) }
                         }
                     }
                 }
@@ -151,6 +149,19 @@ fun EditScreen(viewModel: EditViewModel, onClose: () -> Unit) {
                 FlexFields(viewModel.flex, preview) { viewModel.flex = it }
             }
         }
+    }
+}
+
+@Composable
+private fun DeleteButton(text: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+        modifier = modifier.height(48.dp),
+    ) {
+        Icon(UjIcons.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
